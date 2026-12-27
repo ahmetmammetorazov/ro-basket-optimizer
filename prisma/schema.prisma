@@ -1,0 +1,263 @@
+// Prisma PostgreSQL schema for Romanian Grocery Basket Optimizer
+// MVP Region: Ploiești, Prahova County (RO-PH), designed for multi-city scale.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RetailerSlug {
+  lidl
+  kaufland
+  carrefour
+  profi
+}
+
+enum StoreScope {
+  branch_verified
+  ploiesti_city_flyer
+  chain_flyer_unverified_local
+}
+
+enum SourceType {
+  fixture
+  official_feed
+  flyer_ocr
+  web_catalog
+  receipt_verified
+}
+
+enum PromoType {
+  none
+  flyer_discount
+  loyalty_card
+  multi_buy
+  clearance
+  weekend_special
+}
+
+enum VerificationStatus {
+  fixture_seed
+  unverified
+  flyer_matched
+  store_verified
+  disputed
+}
+
+enum MeasurementUnit {
+  kg
+  g
+  l
+  ml
+  buc
+  pack
+}
+
+enum NormalizedUnit {
+  kg
+  l
+  buc
+}
+
+enum PricingMode {
+  fixed_pack
+  per_kg_variable
+}
+
+enum InStockStatus {
+  in_stock
+  low_stock
+  out_of_stock
+  unknown
+}
+
+enum IngestionStatus {
+  running
+  succeeded
+  partial
+  failed
+}
+
+enum VerificationMethod {
+  receipt_ocr
+  shelf_photo
+  manual_check
+}
+
+model Region {
+  id          String   @id @default(cuid())
+  countryCode String   @default("RO") @map("country_code") @db.VarChar(8)
+  countyCode  String   @map("county_code") @db.VarChar(16)
+  countyName  String   @map("county_name") @db.VarChar(100)
+  cityName    String   @map("city_name") @db.VarChar(100)
+  slug        String   @unique @db.VarChar(100)
+  currency    String   @default("RON") @db.VarChar(8)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  storeBranches StoreBranch[]
+  ingestionRuns IngestionRun[]
+  offers        Offer[]
+
+  @@unique([countryCode, countyCode, cityName])
+  @@map("regions")
+}
+
+model Retailer {
+  id                 String       @id @default(cuid())
+  slug               RetailerSlug @unique
+  name               String       @db.VarChar(100)
+  loyaltyProgramName String?      @map("loyalty_program_name") @db.VarChar(120)
+  websiteUrl         String?      @map("website_url")
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  storeBranches StoreBranch[]
+  ingestionRuns IngestionRun[]
+  offers        Offer[]
+
+  @@map("retailers")
+}
+
+model StoreBranch {
+  id                 String   @id @default(cuid())
+  retailerId         String   @map("retailer_id")
+  regionId           String   @map("region_id")
+  name               String   @db.VarChar(160)
+  address            String   @db.VarChar(255)
+  externalBranchCode String?  @map("external_branch_code") @db.VarChar(64)
+  latitude           Decimal? @db.Decimal(9, 6)
+  longitude          Decimal? @db.Decimal(9, 6)
+  isActive           Boolean  @default(true) @map("is_active")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  retailer           Retailer                 @relation(fields: [retailerId], references: [id], onDelete: Restrict)
+  region             Region                   @relation(fields: [regionId], references: [id], onDelete: Restrict)
+  offers             Offer[]
+  verificationEvents PriceVerificationEvent[]
+
+  @@unique([retailerId, regionId, name])
+  @@index([regionId, retailerId, isActive])
+  @@map("store_branches")
+}
+
+model CanonicalProduct {
+  id                 String          @id @default(cuid())
+  slug               String          @unique @db.VarChar(140)
+  nameRo             String          @map("name_ro") @db.VarChar(200)
+  nameEn             String          @map("name_en") @db.VarChar(200)
+  brand              String?         @db.VarChar(120)
+  isStoreBrand       Boolean         @default(false) @map("is_store_brand")
+  storeBrandRetailer RetailerSlug?   @map("store_brand_retailer")
+  category           String          @db.VarChar(80)
+  subcategory        String?         @db.VarChar(80)
+  baseUnit           NormalizedUnit  @map("base_unit")
+  standardPackSize   Decimal         @map("standard_pack_size") @db.Decimal(10, 3)
+  standardPackUnit   MeasurementUnit @map("standard_pack_unit")
+  attributesJson     Json            @default("{}") @map("attributes_json")
+  aliases            String[]        @default([])
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  offers Offer[]
+
+  @@index([category, subcategory])
+  @@index([brand])
+  @@map("canonical_products")
+}
+
+model IngestionRun {
+  id             String          @id @default(cuid())
+  retailerId     String          @map("retailer_id")
+  regionId       String          @map("region_id")
+  sourceType     SourceType      @map("source_type")
+  status         IngestionStatus @default(running)
+  startedAt      DateTime        @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime?       @map("finished_at") @db.Timestamptz(3)
+  offersSeen     Int             @default(0) @map("offers_seen")
+  offersUpserted Int             @default(0) @map("offers_upserted")
+  errorSummary   String?         @map("error_summary")
+
+  retailer Retailer @relation(fields: [retailerId], references: [id], onDelete: Restrict)
+  region   Region   @relation(fields: [regionId], references: [id], onDelete: Restrict)
+  offers   Offer[]
+
+  @@index([regionId, retailerId, startedAt(sort: Desc)])
+  @@map("ingestion_runs")
+}
+
+model Offer {
+  id                     String             @id @default(cuid())
+  retailerId             String             @map("retailer_id")
+  regionId               String             @map("region_id")
+  storeBranchId          String?            @map("store_branch_id")
+  canonicalProductId     String?            @map("canonical_product_id")
+  ingestionRunId         String?            @map("ingestion_run_id")
+  externalProductId      String             @map("external_product_id") @db.VarChar(160)
+  rawTitle               String             @map("raw_title") @db.VarChar(255)
+  rawBrand               String?            @map("raw_brand") @db.VarChar(120)
+  pricingMode            PricingMode        @map("pricing_mode")
+  packSizeValue          Decimal            @map("pack_size_value") @db.Decimal(10, 3)
+  packSizeUnit           MeasurementUnit    @map("pack_size_unit")
+  currency               String             @default("RON") @db.VarChar(8)
+  regularPriceRon        Decimal            @map("regular_price_ron") @db.Decimal(10, 2)
+  promoPriceRon          Decimal?           @map("promo_price_ron") @db.Decimal(10, 2)
+  effectivePriceRon      Decimal            @map("effective_price_ron") @db.Decimal(10, 2)
+  normalizedUnitPriceRon Decimal?           @map("normalized_unit_price_ron") @db.Decimal(10, 4)
+  normalizedUnit         NormalizedUnit?    @map("normalized_unit")
+  promoType              PromoType          @default(none) @map("promo_type")
+  loyaltyRequired        Boolean            @default(false) @map("loyalty_required")
+  loyaltyProgram         String?            @map("loyalty_program") @db.VarChar(120)
+  minQuantity            Int                @default(1) @map("min_quantity")
+  bundleRule             String?            @map("bundle_rule") @db.VarChar(120)
+  inStockStatus          InStockStatus      @default(unknown) @map("in_stock_status")
+  storeScope             StoreScope         @map("store_scope")
+  sourceType             SourceType         @map("source_type")
+  sourceUrl              String             @map("source_url")
+  fetchedAt              DateTime           @map("fetched_at") @db.Timestamptz(3)
+  validFrom              DateTime           @map("valid_from") @db.Timestamptz(3)
+  validTo                DateTime           @map("valid_to") @db.Timestamptz(3)
+  lastVerifiedAt         DateTime?          @map("last_verified_at") @db.Timestamptz(3)
+  verificationStatus     VerificationStatus @default(unverified) @map("verification_status")
+  confidenceScore        Decimal            @map("confidence_score") @db.Decimal(4, 3)
+  isActive               Boolean            @default(true) @map("is_active")
+  createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  retailer           Retailer                 @relation(fields: [retailerId], references: [id], onDelete: Restrict)
+  region             Region                   @relation(fields: [regionId], references: [id], onDelete: Restrict)
+  storeBranch        StoreBranch?             @relation(fields: [storeBranchId], references: [id], onDelete: SetNull)
+  canonicalProduct   CanonicalProduct?        @relation(fields: [canonicalProductId], references: [id], onDelete: SetNull)
+  ingestionRun       IngestionRun?            @relation(fields: [ingestionRunId], references: [id], onDelete: SetNull)
+  verificationEvents PriceVerificationEvent[]
+
+  @@index([regionId, isActive, validTo])
+  @@index([regionId, retailerId, canonicalProductId, validTo])
+  @@index([canonicalProductId, regionId, normalizedUnitPriceRon])
+  @@index([storeBranchId, canonicalProductId])
+  @@index([ingestionRunId])
+  @@map("offers")
+}
+
+model PriceVerificationEvent {
+  id                    String             @id @default(cuid())
+  offerId               String             @map("offer_id")
+  storeBranchId         String             @map("store_branch_id")
+  observedPriceRon      Decimal            @map("observed_price_ron") @db.Decimal(10, 2)
+  matchedDisplayedPrice Boolean            @map("matched_displayed_price")
+  method                VerificationMethod
+  notes                 String?
+  observedAt            DateTime           @default(now()) @map("observed_at") @db.Timestamptz(3)
+
+  offer       Offer       @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  storeBranch StoreBranch @relation(fields: [storeBranchId], references: [id], onDelete: Restrict)
+
+  @@index([offerId, observedAt(sort: Desc)])
+  @@index([storeBranchId, observedAt(sort: Desc)])
+  @@map("price_verification_events")
+}

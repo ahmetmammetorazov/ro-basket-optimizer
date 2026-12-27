@@ -1,0 +1,67 @@
+[
+  {
+    "id": "branch-lidl-ploiesti-value-centre",
+    "retailer_slug": "lidl",
+    "city": "Ploiești",
+    "county": "Prahova",
+    "county_code": "RO-PH",
+    "name": "Lidl Ploiești — Value Centre",
+    "address": "Ploiești Value Centre, Piața 1 Decembrie 1918 nr. 1, Ploiești, Prahova",
+    "external_branch_code": "LIDL-RO-PH-VC",
+    "latitude": null,
+    "longitude": null,
+    "is_active": true
+  },
+  {
+    "id": "branch-carrefour-ploiesti-value-centre",
+    "retailer_slug": "carrefour",
+    "city": "Ploiești",
+    "county": "Prahova",
+    "county_code": "RO-PH",
+    "name": "Carrefour Ploiești — Value Centre",
+    "address": "Ploiești Value Centre, Piața 1 Decembrie 1918 nr. 1, Ploiești, Prahova",
+    "external_branch_code": "CRF-RO-PH-VC",
+    "latitude": null,
+    "longitude": null,
+    "is_active": true
+  },
+  {
+    "id": "branch-kaufland-ploiesti-value-centre",
+    "retailer_slug": "kaufland",
+    "city": "Ploiești",
+    "county": "Prahova",
+    "county_code": "RO-PH",
+    "name": "Kaufland Ploiești — Value Centre",
+    "address": "Ploiești Value Centre, Piața 1 Decembrie 1918 nr. 1, Ploiești, Prahova",
+    "external_branch_code": "KFL-RO-PH-VC",
+    "latitude": null,
+    "longitude": null,
+    "is_active": true
+  },
+  {
+    "id": "branch-profi-ploiesti-bucuresti-24-7",
+    "retailer_slug": "profi",
+    "city": "Ploiești",
+    "county": "Prahova",
+    "county_code": "RO-PH",
+    "name": "Profi Super 24/7 Ploiești — B-dul București",
+    "address": "B-dul București, Ploiești, Prahova",
+    "external_branch_code": "PRF-RO-PH-BUC-01",
+    "latitude": null,
+    "longitude": null,
+    "is_active": true
+  },
+  {
+    "id": "branch-profi-ploiesti-bucuresti-2",
+    "retailer_slug": "profi",
+    "city": "Ploiești",
+    "county": "Prahova",
+    "county_code": "RO-PH",
+    "name": "Profi Ploiești — B-dul București (2)",
+    "address": "B-dul București, Ploiești, Prahova",
+    "external_branch_code": "PRF-RO-PH-BUC-02",
+    "latitude": null,
+    "longitude": null,
+    "is_active": true
+  }
+]
