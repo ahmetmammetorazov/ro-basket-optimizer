@@ -1,8 +1,12 @@
+import { BasketOptimizerWorkbench } from "@/components/BasketOptimizerWorkbench";
+import { loadPloiestiStores } from "@/db/fixtures";
+
 export default function HomePage() {
+  const stores = loadPloiestiStores();
+
   return (
     <main>
-      <h1>Grocery Discount Finder — Ploiești (RO-PH)</h1>
-      <p>MVP bootstrap placeholder. UI vertical slice will be implemented in Step 7.</p>
+      <BasketOptimizerWorkbench initialStores={stores} />
     </main>
   );
 }

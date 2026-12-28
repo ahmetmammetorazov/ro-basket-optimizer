@@ -1,16 +1,19 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Grocery Discount Finder — Ploiești (RO-PH)",
+  title: "Coș Optimizer — Ploiești (RO-PH)",
   description:
-    "Romanian grocery basket optimizer across Lidl, Kaufland, Carrefour, and Profi in Ploiești, Prahova County.",
+    "Romanian grocery basket optimizer comparing Lidl, Kaufland, Carrefour, and Profi in Ploiești, Prahova County (RON).",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="ro">
-      <body>{children}</body>
+      <body className="min-h-screen bg-slate-50 text-slate-900">
+        {children}
+      </body>
     </html>
   );
 }
