@@ -161,6 +161,141 @@ describe("Basket optimizer service — Ploiești (RO-PH)", () => {
     expect(result.unmatched_item_ids).toEqual(["item-3"]);
   });
 
+  it("matches everyday Romanian scraped products outside canonical seed slugs via free-text token fallback", () => {
+    const extraScrapedOffers = [
+      ...offers,
+      {
+        external_id: "crf-tomi-ketchup-500g",
+        retailer_slug: "carrefour" as const,
+        store_branch_id: null,
+        raw_title: "Ketchup picant Tomi 500 g",
+        raw_brand: "Tomi",
+        category_hint: "Sosuri & ketchup",
+        canonical_product_slug: null,
+        pricing_mode: "fixed_pack" as const,
+        pack_size_value: 500,
+        pack_size_unit: "g" as const,
+        currency: "RON" as const,
+        regular_price_ron: 9.99,
+        promo_price_ron: null,
+        effective_price_ron: 9.99,
+        normalized_unit_price_ron: 19.98,
+        normalized_unit: "kg" as const,
+        loyalty_required: false,
+        loyalty_program: null,
+        min_quantity: 1,
+        bundle_rule: null,
+        in_stock_status: "in_stock" as const,
+        provenance: {
+          city: "Ploiești",
+          county: "Prahova",
+          county_code: "RO-PH",
+          store_scope: "ploiesti_city_flyer" as const,
+          source_type: "web_catalog" as const,
+          source_url: "https://carrefour.ro/produse/ketchup-picant-tomi-500g",
+          fetched_at: "2026-12-27T09:00:00+02:00",
+          valid_from: "2026-12-26T00:00:00+02:00",
+          valid_to: "2027-01-03T23:59:59+02:00",
+          last_verified_at: null,
+          verification_status: "unverified" as const,
+          promo_type: "none" as const,
+          confidence_score: 0.96,
+        },
+      },
+      {
+        external_id: "crf-pasta-tomate-800g",
+        retailer_slug: "carrefour" as const,
+        store_branch_id: null,
+        raw_title: "Pasta de tomate Sultan 800g",
+        raw_brand: "Sultan",
+        category_hint: "Conserve",
+        canonical_product_slug: null,
+        pricing_mode: "fixed_pack" as const,
+        pack_size_value: 800,
+        pack_size_unit: "g" as const,
+        currency: "RON" as const,
+        regular_price_ron: 16.39,
+        promo_price_ron: null,
+        effective_price_ron: 16.39,
+        normalized_unit_price_ron: 20.4875,
+        normalized_unit: "kg" as const,
+        loyalty_required: false,
+        loyalty_program: null,
+        min_quantity: 1,
+        bundle_rule: null,
+        in_stock_status: "in_stock" as const,
+        provenance: {
+          city: "Ploiești",
+          county: "Prahova",
+          county_code: "RO-PH",
+          store_scope: "ploiesti_city_flyer" as const,
+          source_type: "web_catalog" as const,
+          source_url: "https://carrefour.ro/produse/pasta-tomate-sultan-800g",
+          fetched_at: "2026-12-27T09:00:00+02:00",
+          valid_from: "2026-12-26T00:00:00+02:00",
+          valid_to: "2027-01-03T23:59:59+02:00",
+          last_verified_at: null,
+          verification_status: "unverified" as const,
+          promo_type: "none" as const,
+          confidence_score: 0.96,
+        },
+      },
+      {
+        external_id: "crf-amestec-mexican-340g",
+        retailer_slug: "carrefour" as const,
+        store_branch_id: null,
+        raw_title: "Daucy amestec mexican 150 g",
+        raw_brand: "D'aucy",
+        category_hint: "Conserve",
+        canonical_product_slug: null,
+        pricing_mode: "fixed_pack" as const,
+        pack_size_value: 150,
+        pack_size_unit: "g" as const,
+        currency: "RON" as const,
+        regular_price_ron: 6.09,
+        promo_price_ron: null,
+        effective_price_ron: 6.09,
+        normalized_unit_price_ron: 40.6,
+        normalized_unit: "kg" as const,
+        loyalty_required: false,
+        loyalty_program: null,
+        min_quantity: 1,
+        bundle_rule: null,
+        in_stock_status: "in_stock" as const,
+        provenance: {
+          city: "Ploiești",
+          county: "Prahova",
+          county_code: "RO-PH",
+          store_scope: "ploiesti_city_flyer" as const,
+          source_type: "web_catalog" as const,
+          source_url: "https://carrefour.ro/produse/daucy-amestec-mexican-150g",
+          fetched_at: "2026-12-27T09:00:00+02:00",
+          valid_from: "2026-12-26T00:00:00+02:00",
+          valid_to: "2027-01-03T23:59:59+02:00",
+          last_verified_at: null,
+          verification_status: "unverified" as const,
+          promo_type: "none" as const,
+          confidence_score: 0.96,
+        },
+      },
+    ];
+
+    const items = parseGroceryList(
+      "Piept de pui, amestec mexican proaspat congelat, pasta de tomate, oua, tomi ketchup picant"
+    );
+
+    const result = optimizeBasket({
+      items,
+      offers: extraScrapedOffers,
+      canonicalProducts,
+      stores,
+      now: baseNow,
+    });
+
+    expect(result.unmatched_item_ids).toEqual([]);
+    expect(result.best_split_basket?.matched_items_count).toBe(5);
+  });
+
   it("excludes expired offers automatically based on current timestamp", () => {
     const items = parseGroceryList("1 kg chicken");
     // After 2027-01-02 all fixture flyer windows are expired

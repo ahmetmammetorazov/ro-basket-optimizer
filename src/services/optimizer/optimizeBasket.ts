@@ -8,6 +8,7 @@ import {
   BasketOptimizationResultSchema,
   type BasketOptimizationResult,
   type CanonicalProduct,
+  type ItemStoreComparison,
   type LocationScope,
   type MatchedBasketLine,
   type OptimizationWarning,
@@ -23,6 +24,7 @@ import {
   compareMatchedLines,
   findCandidateLinesForItem,
   isOfferEligible,
+  priceOfferForItem,
   roundRon,
   sumRon,
 } from "./pricing";
@@ -36,6 +38,12 @@ export interface OptimizeBasketInput {
   dataSourceMode?: DataSourceMode;
   now?: Date;
   includeLoyaltyPromos?: boolean;
+  /** When true, compares all brands in each store and picks the cheapest equivalent for the requested quantity. */
+  ignoreBrands?: boolean;
+  /** Optional user-pinned offers (`itemId -> offer.external_id`) chosen via disambiguation picker. */
+  selectedOfferIds?: Record<string, string>;
+  /** Optional pre-ranked offers from Smart/AI search (`itemId -> RawOffer[]`). */
+  searchRankedOffersByItemId?: Map<string, RawOffer[]>;
   staleAfterHours?: number;
   expiringSoonHours?: number;
   lowConfidenceThreshold?: number;
@@ -92,6 +100,7 @@ export function optimizeBasket(
   const dataSourceMode = input.dataSourceMode ?? "fixture";
   const now = input.now ?? new Date();
   const includeLoyaltyPromos = input.includeLoyaltyPromos ?? true;
+  const ignoreBrands = input.ignoreBrands ?? false;
   const staleAfterMs = (input.staleAfterHours ?? 72) * 3600 * 1000;
   const expiringSoonMs = (input.expiringSoonHours ?? 24) * 3600 * 1000;
   const lowConfidenceThreshold = input.lowConfidenceThreshold ?? 0.8;
@@ -113,23 +122,142 @@ export function optimizeBasket(
     isOfferEligible(offer, location, now)
   );
 
-  // Compute sorted candidate offers per requested item
+  // Compute candidate offers per requested item (respecting user-pinned selections & smart/AI search rankings)
   const candidatesByItemId = new Map<string, MatchedBasketLine[]>();
   const unmatchedItemIds: string[] = [];
+  const offerByExternalId = new Map(
+    eligibleOffers.map((offer) => [offer.external_id, offer])
+  );
 
   for (const item of input.items) {
+    const pinnedOfferId = input.selectedOfferIds?.[item.id];
+    if (pinnedOfferId) {
+      const pinnedOffer = offerByExternalId.get(pinnedOfferId);
+      if (pinnedOffer) {
+        const product =
+          (pinnedOffer.canonical_product_slug
+            ? productBySlug.get(pinnedOffer.canonical_product_slug)
+            : undefined) ?? {
+            id: `adhoc-${pinnedOffer.external_id}`,
+            slug:
+              pinnedOffer.canonical_product_slug ??
+              `adhoc-${pinnedOffer.external_id}`,
+            name_ro: pinnedOffer.raw_title,
+            name_en: pinnedOffer.raw_title,
+            brand: pinnedOffer.raw_brand,
+            is_store_brand: false,
+            store_brand_retailer: null,
+            category: pinnedOffer.category_hint ?? "grocery",
+            subcategory: null,
+            base_unit:
+              pinnedOffer.normalized_unit ??
+              (pinnedOffer.pack_size_unit === "kg" ||
+              pinnedOffer.pack_size_unit === "g"
+                ? "kg"
+                : pinnedOffer.pack_size_unit === "l" ||
+                    pinnedOffer.pack_size_unit === "ml"
+                  ? "l"
+                  : "buc"),
+            standard_pack_size: pinnedOffer.pack_size_value,
+            standard_pack_unit: pinnedOffer.pack_size_unit,
+            attributes: {},
+            aliases: [],
+          };
+
+        candidatesByItemId.set(item.id, [
+          priceOfferForItem(item, pinnedOffer, product, {
+            includeLoyaltyPromos,
+          }),
+        ]);
+        continue;
+      }
+    }
+
     const candidates = findCandidateLinesForItem(
       item,
       eligibleOffers,
       productBySlug,
       input.canonicalProducts,
-      { includeLoyaltyPromos }
+      { includeLoyaltyPromos, ignoreBrands }
     );
+
+    const seenCandidateOfferIds = new Set(
+      candidates.map((c) => c.offer_external_id)
+    );
+    const searchRanked = input.searchRankedOffersByItemId?.get(item.id);
+    if (searchRanked && searchRanked.length > 0) {
+      for (const offer of searchRanked) {
+        if (seenCandidateOfferIds.has(offer.external_id)) continue;
+        seenCandidateOfferIds.add(offer.external_id);
+        const product =
+          (offer.canonical_product_slug
+            ? productBySlug.get(offer.canonical_product_slug)
+            : undefined) ?? {
+            id: `adhoc-${offer.external_id}`,
+            slug: offer.canonical_product_slug ?? `adhoc-${offer.external_id}`,
+            name_ro: offer.raw_title,
+            name_en: offer.raw_title,
+            brand: offer.raw_brand,
+            is_store_brand: false,
+            store_brand_retailer: null,
+            category: offer.category_hint ?? "grocery",
+            subcategory: null,
+            base_unit:
+              offer.normalized_unit ??
+              (offer.pack_size_unit === "kg" || offer.pack_size_unit === "g"
+                ? "kg"
+                : offer.pack_size_unit === "l" || offer.pack_size_unit === "ml"
+                  ? "l"
+                  : "buc"),
+            standard_pack_size: offer.pack_size_value,
+            standard_pack_unit: offer.pack_size_unit,
+            attributes: {},
+            aliases: [],
+          };
+        candidates.push(
+          priceOfferForItem(item, offer, product, {
+            includeLoyaltyPromos,
+            ignoreBrands,
+          })
+        );
+      }
+    }
+
+    // Always sort by cheapest total RON for the requested quantity, then unit price
+    candidates.sort(compareMatchedLines);
+
     candidatesByItemId.set(item.id, candidates);
     if (candidates.length === 0) {
       unmatchedItemIds.push(item.id);
     }
   }
+
+  // Build per-item cross-store cheapest comparison (1 cheapest equivalent per retailer)
+  const itemStoreComparisons: ItemStoreComparison[] = input.items.map(
+    (item) => {
+      const allForItem = candidatesByItemId.get(item.id) ?? [];
+      const cheapestPerRetailer: MatchedBasketLine[] = [];
+      const seenRetailers = new Set<RetailerSlug>();
+      for (const line of allForItem) {
+        if (!seenRetailers.has(line.retailer_slug)) {
+          seenRetailers.add(line.retailer_slug);
+          cheapestPerRetailer.push(line);
+        }
+      }
+      cheapestPerRetailer.sort(compareMatchedLines);
+      return {
+        requested_item_id: item.id,
+        raw_text: item.raw_text,
+        normalized_query: item.normalized_query,
+        requested_quantity: item.quantity,
+        requested_unit: item.unit,
+        cheapest_by_retailer: cheapestPerRetailer,
+        cheapest_retailer_slug: cheapestPerRetailer[0]?.retailer_slug ?? null,
+        comparable_store_count: cheapestPerRetailer.length,
+        has_cross_store_equivalent: cheapestPerRetailer.length >= 2,
+      };
+    }
+  );
 
   const totalRequested = input.items.length;
 
@@ -202,24 +330,15 @@ export function optimizeBasket(
       ? singleStoreRankings[0]!
       : null;
 
-  // 2. Evaluate Best Split Basket
-  const splitLines: MatchedBasketLine[] = [];
-  const splitMissingIds: string[] = [];
+  // 2. Evaluate Best Split Basket (all stores) AND exact 2-store & 3-store multi-stop trip plans
+  const buildSplitOptionFromLines = (
+    lines: MatchedBasketLine[],
+    missingIds: string[]
+  ): SplitBasketOption | null => {
+    if (lines.length === 0) return null;
 
-  for (const item of input.items) {
-    const candidates = candidatesByItemId.get(item.id) ?? [];
-    if (candidates.length > 0) {
-      const sorted = [...candidates].sort(compareMatchedLines);
-      splitLines.push(sorted[0]!);
-    } else {
-      splitMissingIds.push(item.id);
-    }
-  }
-
-  let bestSplitBasket: SplitBasketOption | null = null;
-  if (splitLines.length > 0) {
     const linesByRetailer = new Map<RetailerSlug, MatchedBasketLine[]>();
-    for (const line of splitLines) {
+    for (const line of lines) {
       const existing = linesByRetailer.get(line.retailer_slug) ?? [];
       existing.push(line);
       linesByRetailer.set(line.retailer_slug, existing);
@@ -228,39 +347,131 @@ export function optimizeBasket(
     const byRetailer: SplitRetailerBucket[] = Array.from(
       linesByRetailer.entries()
     )
-      .map(([retailerSlug, lines]) => ({
+      .map(([retailerSlug, bucketLines]) => ({
         retailer_slug: retailerSlug,
         retailer_name: RETAILER_METADATA[retailerSlug].name,
-        subtotal_ron: sumRon(lines.map((l) => l.line_total_ron)),
-        item_count: lines.length,
-        lines,
+        subtotal_ron: sumRon(bucketLines.map((l) => l.line_total_ron)),
+        item_count: bucketLines.length,
+        lines: bucketLines,
       }))
       .sort((a, b) => b.subtotal_ron - a.subtotal_ron);
 
-    const totalRon = sumRon(splitLines.map((l) => l.line_total_ron));
+    const totalRon = sumRon(lines.map((l) => l.line_total_ron));
     const regularTotalRon = sumRon(
-      splitLines.map((l) => l.regular_line_total_ron)
+      lines.map((l) => l.regular_line_total_ron)
     );
     const promoSavingsRon = Math.max(0, roundRon(regularTotalRon - totalRon));
-    const bounds = getFetchedAtBounds(splitLines);
+    const bounds = getFetchedAtBounds(lines);
 
-    bestSplitBasket = {
+    return {
       total_ron: totalRon,
       regular_total_ron: regularTotalRon,
       promo_savings_ron: promoSavingsRon,
       retailer_count: byRetailer.length,
       retailers_used: byRetailer.map((b) => b.retailer_slug),
-      matched_items_count: splitLines.length,
-      missing_item_ids: splitMissingIds,
+      matched_items_count: lines.length,
+      missing_item_ids: missingIds,
       coverage_ratio:
         totalRequested > 0
-          ? Number((splitLines.length / totalRequested).toFixed(4))
+          ? Number((lines.length / totalRequested).toFixed(4))
           : 0,
       by_retailer: byRetailer,
       latest_fetched_at: bounds.latest,
       oldest_fetched_at: bounds.oldest,
     };
+  };
+
+  const evaluateStoreSubset = (
+    allowedRetailers: Set<RetailerSlug>
+  ): SplitBasketOption | null => {
+    const subsetLines: MatchedBasketLine[] = [];
+    const subsetMissing: string[] = [];
+
+    for (const item of input.items) {
+      const subsetCandidates = (candidatesByItemId.get(item.id) ?? []).filter(
+        (c) => allowedRetailers.has(c.retailer_slug)
+      );
+      if (subsetCandidates.length > 0) {
+        subsetLines.push(subsetCandidates[0]!);
+      } else {
+        subsetMissing.push(item.id);
+      }
+    }
+
+    return buildSplitOptionFromLines(subsetLines, subsetMissing);
+  };
+
+  const findBestBasketForMaxStores = (
+    maxStores: number
+  ): SplitBasketOption | null => {
+    const activeRetailers = SUPPORTED_RETAILERS.filter((slug) =>
+      input.items.some((item) =>
+        (candidatesByItemId.get(item.id) ?? []).some(
+          (c) => c.retailer_slug === slug
+        )
+      )
+    );
+    if (activeRetailers.length === 0) return null;
+
+    const k = Math.min(maxStores, activeRetailers.length);
+    const subsets: RetailerSlug[][] = [];
+    const buildSubsets = (start: number, current: RetailerSlug[]) => {
+      if (current.length === k) {
+        subsets.push([...current]);
+        return;
+      }
+      for (let i = start; i < activeRetailers.length; i += 1) {
+        current.push(activeRetailers[i]!);
+        buildSubsets(i + 1, current);
+        current.pop();
+      }
+    };
+    buildSubsets(0, []);
+
+    let best: SplitBasketOption | null = null;
+    for (const subset of subsets) {
+      const candidate = evaluateStoreSubset(new Set(subset));
+      if (!candidate) continue;
+      if (!best) {
+        best = candidate;
+        continue;
+      }
+      if (candidate.matched_items_count !== best.matched_items_count) {
+        if (candidate.matched_items_count > best.matched_items_count) {
+          best = candidate;
+        }
+        continue;
+      }
+      if (candidate.total_ron !== best.total_ron) {
+        if (candidate.total_ron < best.total_ron) {
+          best = candidate;
+        }
+        continue;
+      }
+      if (candidate.retailer_count < best.retailer_count) {
+        best = candidate;
+      }
+    }
+
+    return best;
+  };
+
+  const splitLines: MatchedBasketLine[] = [];
+  const splitMissingIds: string[] = [];
+
+  for (const item of input.items) {
+    const candidates = candidatesByItemId.get(item.id) ?? [];
+    if (candidates.length > 0) {
+      // candidates are already sorted cheapest-first via compareMatchedLines
+      splitLines.push(candidates[0]!);
+    } else {
+      splitMissingIds.push(item.id);
+    }
   }
+
+  const bestSplitBasket = buildSplitOptionFromLines(splitLines, splitMissingIds);
+  const bestTwoStoreBasket = findBestBasketForMaxStores(2);
+  const bestThreeStoreBasket = findBestBasketForMaxStores(3);
 
   // 3. Apples-to-apples savings delta between Best Single Store and Best Split Basket
   let savingsDeltaRon = 0;
@@ -396,6 +607,20 @@ export function optimizeBasket(
     }
   }
 
+  for (const comparison of itemStoreComparisons) {
+    if (comparison.comparable_store_count === 1) {
+      const soleStore = comparison.cheapest_by_retailer[0]!;
+      addWarningUnique(warnings, seenWarningKeys, {
+        code: "partial_match",
+        severity: "info",
+        message: `Only ${RETAILER_METADATA[soleStore.retailer_slug].name} currently has a matching equivalent for "${comparison.raw_text}" — no cross-store equivalent found in other shops yet.`,
+        item_id: comparison.requested_item_id,
+        retailer_slug: soleStore.retailer_slug,
+        offer_external_id: soleStore.offer_external_id,
+      });
+    }
+  }
+
   return BasketOptimizationResultSchema.parse({
     location,
     currency: "RON",
@@ -403,7 +628,10 @@ export function optimizeBasket(
     requested_items: input.items,
     single_store_rankings: singleStoreRankings,
     best_single_store: bestSingleStore,
+    best_two_store_basket: bestTwoStoreBasket,
+    best_three_store_basket: bestThreeStoreBasket,
     best_split_basket: bestSplitBasket,
+    item_store_comparisons: itemStoreComparisons,
     savings_delta_ron: savingsDeltaRon,
     savings_percent: savingsPercent,
     unmatched_item_ids: unmatchedItemIds,

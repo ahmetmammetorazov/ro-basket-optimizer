@@ -179,6 +179,7 @@ export const ParsedListItemSchema = z
     normalized_query: z.string().min(1),
     quantity: z.number().positive().finite(),
     unit: MeasurementUnitSchema,
+    quantity_explicit: z.boolean().default(true),
     canonical_category: z.string().min(1).nullable().default(null),
     brand_preference: z.string().min(1).nullable().default(null),
     cut_or_variant: z.string().min(1).nullable().default(null),
@@ -306,6 +307,19 @@ export const SplitBasketOptionSchema = z.object({
 });
 export type SplitBasketOption = z.infer<typeof SplitBasketOptionSchema>;
 
+export const ItemStoreComparisonSchema = z.object({
+  requested_item_id: z.string().min(1),
+  raw_text: z.string().min(1),
+  normalized_query: z.string().min(1),
+  requested_quantity: z.number().positive().finite(),
+  requested_unit: MeasurementUnitSchema,
+  cheapest_by_retailer: z.array(MatchedBasketLineSchema),
+  cheapest_retailer_slug: RetailerSlugSchema.nullable(),
+  comparable_store_count: z.number().int().min(0),
+  has_cross_store_equivalent: z.boolean(),
+});
+export type ItemStoreComparison = z.infer<typeof ItemStoreComparisonSchema>;
+
 export const BasketOptimizationResultSchema = z.object({
   location: LocationScopeSchema,
   currency: z.literal("RON"),
@@ -313,7 +327,10 @@ export const BasketOptimizationResultSchema = z.object({
   requested_items: z.array(ParsedListItemSchema),
   single_store_rankings: z.array(SingleStoreOptionSchema),
   best_single_store: SingleStoreOptionSchema.nullable(),
+  best_two_store_basket: SplitBasketOptionSchema.nullable().default(null),
+  best_three_store_basket: SplitBasketOptionSchema.nullable().default(null),
   best_split_basket: SplitBasketOptionSchema.nullable(),
+  item_store_comparisons: z.array(ItemStoreComparisonSchema).default([]),
   savings_delta_ron: NonNegativeMoneySchema,
   savings_percent: z.number().min(0).max(100),
   unmatched_item_ids: z.array(z.string().min(1)),

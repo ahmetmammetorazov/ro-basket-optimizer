@@ -21,3 +21,9 @@ Thumbs.db
 
 # Test coverage
 /coverage
+
+# Scraper caches & temporary reports
+/data/flyer-cache/
+/data/flyers/
+/data/scrape-reports/
+tsconfig.tsbuildinfo

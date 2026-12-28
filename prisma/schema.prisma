@@ -28,6 +28,9 @@ enum SourceType {
   official_feed
   flyer_ocr
   web_catalog
+  web_api
+  web_dom
+  pdf_ocr_fallback
   receipt_verified
 }
 
@@ -38,6 +41,30 @@ enum PromoType {
   multi_buy
   clearance
   weekend_special
+}
+
+enum LoyaltyTier {
+  standard
+  lidl_plus
+  kaufland_card
+  carrefour_app
+  coupon
+  bundle
+}
+
+enum UnitBasis {
+  piece
+  kg
+  g100  @map("100g")
+  l
+  ml100 @map("100ml")
+  set
+}
+
+enum AvailabilityStatus {
+  available
+  limited_stock
+  unavailable_logistics
 }
 
 enum VerificationStatus {
@@ -199,29 +226,40 @@ model Offer {
   canonicalProductId     String?            @map("canonical_product_id")
   ingestionRunId         String?            @map("ingestion_run_id")
   externalProductId      String             @map("external_product_id") @db.VarChar(160)
+  normalizedProductKey   String?            @map("normalized_product_key") @db.VarChar(255)
+  dedupeKey              String?            @unique @map("dedupe_key") @db.VarChar(64)
   rawTitle               String             @map("raw_title") @db.VarChar(255)
   rawBrand               String?            @map("raw_brand") @db.VarChar(120)
   pricingMode            PricingMode        @map("pricing_mode")
+  packSizeRaw            String?            @map("pack_size_raw") @db.VarChar(120)
   packSizeValue          Decimal            @map("pack_size_value") @db.Decimal(10, 3)
   packSizeUnit           MeasurementUnit    @map("pack_size_unit")
+  unitBasis              UnitBasis?         @map("unit_basis")
   currency               String             @default("RON") @db.VarChar(8)
   regularPriceRon        Decimal            @map("regular_price_ron") @db.Decimal(10, 2)
   promoPriceRon          Decimal?           @map("promo_price_ron") @db.Decimal(10, 2)
   effectivePriceRon      Decimal            @map("effective_price_ron") @db.Decimal(10, 2)
+  discountPct            Decimal?           @map("discount_pct") @db.Decimal(5, 2)
   normalizedUnitPriceRon Decimal?           @map("normalized_unit_price_ron") @db.Decimal(10, 4)
   normalizedUnit         NormalizedUnit?    @map("normalized_unit")
+  unitPriceText          String?            @map("unit_price_text") @db.VarChar(120)
   promoType              PromoType          @default(none) @map("promo_type")
+  loyaltyTier            LoyaltyTier        @default(standard) @map("loyalty_tier")
   loyaltyRequired        Boolean            @default(false) @map("loyalty_required")
   loyaltyProgram         String?            @map("loyalty_program") @db.VarChar(120)
   minQuantity            Int                @default(1) @map("min_quantity")
   bundleRule             String?            @map("bundle_rule") @db.VarChar(120)
+  sgrDepositApplies      Boolean            @default(false) @map("sgr_deposit_applies")
+  sgrDepositRon          Decimal?           @map("sgr_deposit_ron") @db.Decimal(6, 2)
   inStockStatus          InStockStatus      @default(unknown) @map("in_stock_status")
+  availabilityStatus     AvailabilityStatus @default(available) @map("availability_status")
+  imageUrl               String?            @map("image_url")
   storeScope             StoreScope         @map("store_scope")
   sourceType             SourceType         @map("source_type")
   sourceUrl              String             @map("source_url")
   fetchedAt              DateTime           @map("fetched_at") @db.Timestamptz(3)
-  validFrom              DateTime           @map("valid_from") @db.Timestamptz(3)
-  validTo                DateTime           @map("valid_to") @db.Timestamptz(3)
+  validFrom              DateTime?          @map("valid_from") @db.Timestamptz(3)
+  validTo                DateTime?          @map("valid_to") @db.Timestamptz(3)
   lastVerifiedAt         DateTime?          @map("last_verified_at") @db.Timestamptz(3)
   verificationStatus     VerificationStatus @default(unverified) @map("verification_status")
   confidenceScore        Decimal            @map("confidence_score") @db.Decimal(4, 3)
@@ -240,6 +278,7 @@ model Offer {
   @@index([regionId, retailerId, canonicalProductId, validTo])
   @@index([canonicalProductId, regionId, normalizedUnitPriceRon])
   @@index([storeBranchId, canonicalProductId])
+  @@index([retailerId, normalizedProductKey, validFrom, validTo])
   @@index([ingestionRunId])
   @@map("offers")
 }

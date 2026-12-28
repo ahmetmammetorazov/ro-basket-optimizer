@@ -1,0 +1,52 @@
+{
+  "region_slug": "ro-ph-ploiesti",
+  "city": "Ploiești",
+  "county": "Prahova",
+  "county_code": "RO-PH",
+  "notes": "Paste direct public PDF/image URLs into download_url when available, or drop downloaded weekly Ploiești flyer PDFs/images into each chain's drop_folder and run `npm.cmd run flyers:sync`.",
+  "sources": [
+    {
+      "id": "lidl-ploiesti-weekly",
+      "retailer_slug": "lidl",
+      "enabled": true,
+      "download_url": "https://assets.leaflets.schwarz/leaflets/pdfs/01a298da-636d-7eaa-a586-396ea4835fe9/Catalogul-saptamanal-din-27-12-pana-in-03-01-00.pdf",
+      "drop_folder": "data/flyers/ro-ph-ploiesti/lidl",
+      "store_scope": "ploiesti_city_flyer",
+      "store_branch_ids": ["branch-lidl-ploiesti-value-centre"],
+      "default_validity_days": 7
+    },
+    {
+      "id": "kaufland-ploiesti-weekly",
+      "retailer_slug": "kaufland",
+      "enabled": true,
+      "download_url": "https://assets.leaflets.schwarz/leaflets/pdfs/01a29e25-5c4b-7f78-90f1-133e999b5d1f/Kaufland-28-12-2026-03-01-2027-00.pdf",
+      "drop_folder": "data/flyers/ro-ph-ploiesti/kaufland",
+      "store_scope": "ploiesti_city_flyer",
+      "store_branch_ids": ["branch-kaufland-ploiesti-value-centre"],
+      "default_validity_days": 7
+    },
+    {
+      "id": "carrefour-ploiesti-weekly",
+      "retailer_slug": "carrefour",
+      "enabled": true,
+      "download_url": null,
+      "drop_folder": "data/flyers/ro-ph-ploiesti/carrefour",
+      "store_scope": "ploiesti_city_flyer",
+      "store_branch_ids": ["branch-carrefour-ploiesti-value-centre"],
+      "default_validity_days": 7
+    },
+    {
+      "id": "profi-ploiesti-weekly",
+      "retailer_slug": "profi",
+      "enabled": true,
+      "download_url": null,
+      "drop_folder": "data/flyers/ro-ph-ploiesti/profi",
+      "store_scope": "ploiesti_city_flyer",
+      "store_branch_ids": [
+        "branch-profi-ploiesti-bucuresti-24-7",
+        "branch-profi-ploiesti-bucuresti-2"
+      ],
+      "default_validity_days": 7
+    }
+  ]
+}
