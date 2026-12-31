@@ -1,7 +1,17 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-sans: "Segoe UI Variable Display", "Segoe UI Variable", "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
 @layer base {
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+    @apply bg-[#F5F7FA] text-slate-900 antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
