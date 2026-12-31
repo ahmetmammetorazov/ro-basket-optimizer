@@ -2,7 +2,6 @@ export const SUPPORTED_RETAILERS = [
   "lidl",
   "kaufland",
   "carrefour",
-  "profi",
 ] as const;
 
 export type SupportedRetailerSlug = (typeof SUPPORTED_RETAILERS)[number];
@@ -25,10 +24,6 @@ export const RETAILER_METADATA: Record<
   carrefour: {
     name: "Carrefour",
     loyaltyProgram: "Carrefour Act for Good",
-  },
-  profi: {
-    name: "Profi",
-    loyaltyProgram: "Profi App",
   },
 };
 

@@ -51,6 +51,38 @@ describe("Scrapers Normalizer — Romanian numbers, pack sizes, SGR & year-bound
       baseUnit: "piece",
       unitBasis: "piece",
     });
+
+    // Romanian egg tray & asterisk multipack formats
+    expect(parsePackSize("Oua Proaspete M Cofraj 30Buc Rosii/Albe")).toMatchObject({
+      totalBaseQuantity: 30,
+      baseUnit: "piece",
+      unitBasis: "piece",
+    });
+    expect(parsePackSize("Oua L*10 Regalina")).toMatchObject({
+      totalBaseQuantity: 10,
+      baseUnit: "piece",
+      unitBasis: "piece",
+    });
+    expect(parsePackSize("Caserola 15 Oua L Free Range Toneli")).toMatchObject({
+      totalBaseQuantity: 15,
+      baseUnit: "piece",
+      unitBasis: "piece",
+    });
+    expect(
+      parsePackSize("Oua Proaspete M(53-63G) Din Ograda 10 Bucati")
+    ).toMatchObject({
+      totalBaseQuantity: 10,
+      baseUnit: "piece",
+      unitBasis: "piece",
+    });
+    expect(
+      parsePackSize("Pepsi Băut răcorit carbo vintage 6*0,33 l")
+    ).toMatchObject({
+      multiplier: 6,
+      totalBaseQuantity: 1.98,
+      baseUnit: "l",
+      unitBasis: "l",
+    });
   });
 
   it("resolves year-boundary Romanian date ranges (27.12 - 03.01) accurately", () => {

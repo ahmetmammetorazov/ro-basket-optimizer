@@ -29,12 +29,13 @@ describe("Basket optimizer service — Ploiești (RO-PH)", () => {
     expect(result.best_single_store?.matched_items_count).toBe(5);
     expect(result.best_single_store?.total_ron).toBe(133.33);
 
-    // Profi lacks bulk beef thigh (only 4/5 matched), so it ranks last despite lower 4-item subtotal
-    const profiOption = result.single_store_rankings.find(
-      (r) => r.retailer_slug === "profi"
-    );
-    expect(profiOption?.matched_items_count).toBe(4);
-    expect(result.single_store_rankings[3]?.retailer_slug).toBe("profi");
+    // All 3 Ploiești Value Centre chains are ranked (Kaufland, Lidl, Carrefour)
+    expect(result.single_store_rankings).toHaveLength(3);
+    expect(result.single_store_rankings.map((r) => r.retailer_slug)).toEqual([
+      "kaufland",
+      "lidl",
+      "carrefour",
+    ]);
 
     // Best split basket: Lidl (milk 9.78 + chicken 24.99 + yogurt 2.89) + Kaufland (beef 87.98 + Lay's 5.79) = 131.43 RON
     expect(result.best_split_basket?.matched_items_count).toBe(5);
@@ -106,8 +107,8 @@ describe("Basket optimizer service — Ploiești (RO-PH)", () => {
       now: baseNow,
       includeLoyaltyPromos: false,
     });
-    // Without loyalty cards: Kaufland milk 2*5.19=10.38 (flyer, no card) + Profi Lay's 6.19 (130g flyer, no card) = 16.57 RON
-    expect(withoutLoyalty.best_split_basket?.total_ron).toBe(16.57);
+    // Without loyalty cards: Kaufland milk 2*5.19=10.38 (flyer, no card) + Lidl Lay's 6.49 (flyer, no card) = 16.87 RON
+    expect(withoutLoyalty.best_split_basket?.total_ron).toBe(16.87);
     expect(
       withoutLoyalty.warnings.some((w) => w.code === "loyalty_required")
     ).toBe(false);

@@ -20,6 +20,11 @@ import {
   discoverActiveSchwarzFlyers,
   downloadCachedFlyerPdf,
 } from "./schwarzFlyers";
+import {
+  fetchWoltVenueCatalogDetailed,
+  KAUFLAND_PLOIESTI_VALUE_CENTRE_WOLT_SLUG,
+} from "./woltCatalog";
+import { loadSyncCacheSync, saveSyncCache } from "../smartCache";
 
 export const KAUFLAND_OFFERS_URL =
   "https://www.kaufland.ro/oferte/prezentare-generala-oferte.html?kloffer-week=current";
@@ -40,6 +45,9 @@ export interface KauflandAdapterOptions {
   /** Also ingest active official Kaufland RO Schwarz vector PDF brochures locally (default: true). */
   includeSchwarzFlyers?: boolean;
   maxSchwarzFlyers?: number;
+  /** Also ingest the full everyday Kaufland Ploiești shelf catalog via Wolt public assortment API (default: true). */
+  includeWoltCatalog?: boolean;
+  woltVenueSlug?: string;
   fetchImpl?: typeof fetch;
   pdfFallback?: PdfFallbackAdapter;
 }
@@ -56,6 +64,7 @@ export interface KauflandRawPayload {
   pageUrl: string;
   additionalPages?: KauflandPageSnapshot[];
   flyerOffers?: RawOfferCandidateInput[];
+  woltOffers?: RawOfferCandidateInput[];
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -534,6 +543,10 @@ export function parseKauflandPayload(
     pushUnique(payload.flyerOffers);
   }
 
+  if (payload.woltOffers && payload.woltOffers.length > 0) {
+    pushUnique(payload.woltOffers);
+  }
+
   return deduped;
 }
 
@@ -546,6 +559,8 @@ export class KauflandWebAdapter implements RetailerScraperAdapter {
   private readonly maxCategoryTabs: number;
   private readonly includeSchwarzFlyers: boolean;
   private readonly maxSchwarzFlyers: number;
+  private readonly includeWoltCatalog: boolean;
+  private readonly woltVenueSlug: string;
   private readonly fetchImpl: typeof fetch;
   private readonly pdfFallback: PdfFallbackAdapter;
   private readonly rateLimiter = new PoliteRateLimiter(1200, 800);
@@ -558,6 +573,11 @@ export class KauflandWebAdapter implements RetailerScraperAdapter {
     this.maxCategoryTabs = options.maxCategoryTabs ?? 16;
     this.includeSchwarzFlyers = options.includeSchwarzFlyers ?? true;
     this.maxSchwarzFlyers = options.maxSchwarzFlyers ?? 4;
+    this.includeWoltCatalog = options.includeWoltCatalog ?? true;
+    this.woltVenueSlug =
+      options.woltVenueSlug ??
+      process.env.KAUFLAND_WOLT_VENUE_SLUG?.trim() ??
+      KAUFLAND_PLOIESTI_VALUE_CENTRE_WOLT_SLUG;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.pdfFallback =
       options.pdfFallback ?? new PdfFallbackAdapter({ retailer: "kaufland" });
@@ -819,10 +839,41 @@ export class KauflandWebAdapter implements RetailerScraperAdapter {
         );
       }
 
+      // Enrich with full paginated everyday Kaufland Ploiești Value Centre shelf catalog via Wolt
+      let woltOffers: RawOfferCandidateInput[] = [];
+      if (this.includeWoltCatalog) {
+        const syncMode = context.syncMode ?? "full";
+        const syncCache = loadSyncCacheSync();
+        const woltRes = await fetchWoltVenueCatalogDetailed({
+          venueSlug: this.woltVenueSlug,
+          retailer: "kaufland",
+          storeLocation: context.storeLocation,
+          scrapedAt: now.toISOString(),
+          now,
+          syncMode,
+          syncCache,
+          groceryOnly: this.groceryOnly,
+          fetchImpl: this.fetchImpl,
+          warnings,
+        });
+        woltOffers = woltRes.offers;
+        if (woltRes.fetchedCategories > 0) {
+          await saveSyncCache(syncCache, process.cwd(), now);
+        }
+        if (woltRes.skippedCachedCategories > 0) {
+          warnings.push(
+            `Smart delta cache skipped ${woltRes.skippedCachedCategories} fresh Kaufland aisles (refreshed ${woltRes.fetchedCategories} volatile/expired aisles, ${woltRes.pagesFetched} pages).`
+          );
+        }
+      }
+
       return {
         retailer: "kaufland",
         storeLocation: context.storeLocation,
-        sourceType: embeddedJsonPayloads.length > 0 ? "web_api" : "web_dom",
+        sourceType:
+          embeddedJsonPayloads.length > 0 || woltOffers.length > 0
+            ? "web_api"
+            : "web_dom",
         sourceUrl: page.url(),
         scrapedAt: now.toISOString(),
         payload: {
@@ -831,6 +882,7 @@ export class KauflandWebAdapter implements RetailerScraperAdapter {
           pageUrl: page.url(),
           additionalPages,
           flyerOffers,
+          woltOffers,
         } satisfies KauflandRawPayload,
         warnings,
         blockedByBotProtection: false,

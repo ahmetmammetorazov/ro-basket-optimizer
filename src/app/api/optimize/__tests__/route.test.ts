@@ -52,7 +52,7 @@ describe("POST /api/optimize — Ploiești vertical slice API", () => {
     expect(chickenComparison.has_cross_store_equivalent).toBe(true);
     expect(chickenComparison.comparable_store_count).toBeGreaterThanOrEqual(2);
     expect(data.result.unmatched_item_ids).toEqual(["item-5"]);
-    expect(data.stores).toHaveLength(5);
+    expect(data.stores).toHaveLength(3);
   });
 
   it("re-optimizes cleanly after resolving an ambiguity chip and ignores brand when comparing cheapest equivalents", async () => {

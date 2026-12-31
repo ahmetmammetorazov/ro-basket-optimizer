@@ -13,6 +13,7 @@ import {
   type RawOffer,
   type RetailerSlug,
 } from "@/domain";
+import { classifyOfferToConcept } from "@/services/taxonomy";
 
 const ProcessedFlyerEntrySchema = z.object({
   flyer_id: z.string().min(1),
@@ -59,15 +60,53 @@ export function getCatalogStorePaths(
   };
 }
 
+interface CachedLiveCatalogEntry {
+  mtimeMs: number;
+  size: number;
+  offers: RawOffer[];
+}
+
+const liveCatalogCache = new Map<string, CachedLiveCatalogEntry>();
+
 export function loadLivePloiestiOffersSync(
   workspaceRoot: string = process.cwd()
 ): RawOffer[] {
   const { liveOffersPath } = getCatalogStorePaths(workspaceRoot);
   if (!fs.existsSync(liveOffersPath)) {
+    liveCatalogCache.delete(liveOffersPath);
     return [];
   }
+
+  const stat = fs.statSync(liveOffersPath);
+  const cached = liveCatalogCache.get(liveOffersPath);
+  if (
+    cached &&
+    cached.mtimeMs === stat.mtimeMs &&
+    cached.size === stat.size
+  ) {
+    return cached.offers;
+  }
+
   const raw = fs.readFileSync(liveOffersPath, "utf8");
-  return z.array(RawOfferSchema).parse(JSON.parse(raw));
+  const parsed = z.array(RawOfferSchema).parse(JSON.parse(raw));
+  const classified = parsed.map((offer) => {
+    if (offer.concept_id) return offer;
+    const match = classifyOfferToConcept(offer);
+    if (!match) return offer;
+    return {
+      ...offer,
+      concept_id: match.concept_id,
+      processing_state: match.processing_state,
+    };
+  });
+
+  liveCatalogCache.set(liveOffersPath, {
+    mtimeMs: stat.mtimeMs,
+    size: stat.size,
+    offers: classified,
+  });
+
+  return classified;
 }
 
 export async function loadProcessedFlyerHashes(

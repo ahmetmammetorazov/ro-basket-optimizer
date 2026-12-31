@@ -7,3 +7,11 @@ export {
   roundRon,
   sumRon,
 } from "./pricing";
+export {
+  analyzeTripStops,
+  DEFAULT_MIN_SAVINGS_PER_EXTRA_STOP_RON,
+  haversineDistanceKm,
+  recommendBestTrip,
+  WALKING_CLUSTER_RADIUS_KM,
+  type StopClusterAnalysis,
+} from "./tripRouting";

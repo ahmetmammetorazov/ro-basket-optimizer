@@ -2,7 +2,6 @@ import type { RawOffer, RetailerSlug } from "@/domain";
 import { CarrefourFixtureAdapter } from "./carrefour/carrefourFixtureAdapter";
 import { KauflandFixtureAdapter } from "./kaufland/kauflandFixtureAdapter";
 import { LidlFixtureAdapter } from "./lidl/lidlFixtureAdapter";
-import { ProfiFixtureAdapter } from "./profi/profiFixtureAdapter";
 import {
   runRetailerAdapter,
   type AdapterFetchContext,
@@ -18,7 +17,6 @@ export function getPloiestiFixtureAdapters(): Record<
     lidl: new LidlFixtureAdapter(),
     kaufland: new KauflandFixtureAdapter(),
     carrefour: new CarrefourFixtureAdapter(),
-    profi: new ProfiFixtureAdapter(),
   };
 }
 
@@ -28,7 +26,7 @@ export interface AggregatedAdapterRun {
 }
 
 /**
- * Runs all 4 Ploiești retailer adapters concurrently and aggregates validated,
+ * Runs all 3 Ploiești Value Centre retailer adapters concurrently and aggregates validated,
  * unit-normalized RawOffer records ready for persistence or basket optimization.
  */
 export async function fetchAllPloiestiOffersViaAdapters(

@@ -3,35 +3,31 @@ import { DEFAULT_LOCATION_SCOPE } from "@/config/location";
 import {
   CarrefourFixtureAdapter,
   KauflandFixtureAdapter,
-  ProfiFixtureAdapter,
   fetchAllPloiestiOffersViaAdapters,
   ingestFlyerOcrBatch,
   runRetailerAdapter,
   type AdapterFetchContext,
 } from "@/adapters";
 
-describe("Kaufland, Carrefour & Profi adapters — Ploiești (RO-PH)", () => {
+describe("Kaufland & Carrefour adapters — Ploiești Value Centre (RO-PH)", () => {
   const context: AdapterFetchContext = {
     location: DEFAULT_LOCATION_SCOPE,
     sourceMode: "fixture",
     now: new Date("2026-12-28T10:00:00+02:00"),
   };
 
-  it("runs KauflandFixtureAdapter, CarrefourFixtureAdapter, and ProfiFixtureAdapter cleanly", async () => {
-    const [kaufland, carrefour, profi] = await Promise.all([
+  it("runs KauflandFixtureAdapter and CarrefourFixtureAdapter cleanly", async () => {
+    const [kaufland, carrefour] = await Promise.all([
       runRetailerAdapter(new KauflandFixtureAdapter(), context),
       runRetailerAdapter(new CarrefourFixtureAdapter(), context),
-      runRetailerAdapter(new ProfiFixtureAdapter(), context),
     ]);
 
     expect(kaufland.retailerSlug).toBe("kaufland");
     expect(kaufland.offers).toHaveLength(11);
     expect(carrefour.retailerSlug).toBe("carrefour");
     expect(carrefour.offers).toHaveLength(11);
-    expect(profi.retailerSlug).toBe("profi");
-    expect(profi.offers).toHaveLength(10);
 
-    for (const run of [kaufland, carrefour, profi]) {
+    for (const run of [kaufland, carrefour]) {
       expect(run.sourceType).toBe("fixture");
       expect(run.regionSlug).toBe("ro-ph-ploiesti");
       for (const offer of run.offers) {
@@ -42,20 +38,19 @@ describe("Kaufland, Carrefour & Profi adapters — Ploiești (RO-PH)", () => {
     }
   });
 
-  it("aggregates all 43 Ploiești offers across all 4 chains via the adapter registry", async () => {
+  it("aggregates all 33 Ploiești offers across all 3 chains via the adapter registry", async () => {
     const aggregated = await fetchAllPloiestiOffersViaAdapters(context);
-    expect(aggregated.runs).toHaveLength(4);
-    expect(aggregated.offers).toHaveLength(43);
+    expect(aggregated.runs).toHaveLength(3);
+    expect(aggregated.offers).toHaveLength(33);
 
     const retailers = new Set(aggregated.offers.map((o) => o.retailer_slug));
-    expect(retailers).toEqual(new Set(["lidl", "kaufland", "carrefour", "profi"]));
+    expect(retailers).toEqual(new Set(["lidl", "kaufland", "carrefour"]));
   });
 
   it("blocks live mode and non-Ploiești regions across all new fixture adapters", async () => {
     const adapters = [
       new KauflandFixtureAdapter(),
       new CarrefourFixtureAdapter(),
-      new ProfiFixtureAdapter(),
     ];
 
     for (const adapter of adapters) {

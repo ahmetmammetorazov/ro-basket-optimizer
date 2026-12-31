@@ -8,8 +8,8 @@
     "name": "Lidl Ploiești — Value Centre",
     "address": "Ploiești Value Centre, Piața 1 Decembrie 1918 nr. 1, Ploiești, Prahova",
     "external_branch_code": "LIDL-RO-PH-VC",
-    "latitude": null,
-    "longitude": null,
+    "latitude": 44.9296,
+    "longitude": 26.0309,
     "is_active": true
   },
   {
@@ -21,8 +21,8 @@
     "name": "Carrefour Ploiești — Value Centre",
     "address": "Ploiești Value Centre, Piața 1 Decembrie 1918 nr. 1, Ploiești, Prahova",
     "external_branch_code": "CRF-RO-PH-VC",
-    "latitude": null,
-    "longitude": null,
+    "latitude": 44.9299,
+    "longitude": 26.0315,
     "is_active": true
   },
   {
@@ -34,34 +34,8 @@
     "name": "Kaufland Ploiești — Value Centre",
     "address": "Ploiești Value Centre, Piața 1 Decembrie 1918 nr. 1, Ploiești, Prahova",
     "external_branch_code": "KFL-RO-PH-VC",
-    "latitude": null,
-    "longitude": null,
-    "is_active": true
-  },
-  {
-    "id": "branch-profi-ploiesti-bucuresti-24-7",
-    "retailer_slug": "profi",
-    "city": "Ploiești",
-    "county": "Prahova",
-    "county_code": "RO-PH",
-    "name": "Profi Super 24/7 Ploiești — B-dul București",
-    "address": "B-dul București, Ploiești, Prahova",
-    "external_branch_code": "PRF-RO-PH-BUC-01",
-    "latitude": null,
-    "longitude": null,
-    "is_active": true
-  },
-  {
-    "id": "branch-profi-ploiesti-bucuresti-2",
-    "retailer_slug": "profi",
-    "city": "Ploiești",
-    "county": "Prahova",
-    "county_code": "RO-PH",
-    "name": "Profi Ploiești — B-dul București (2)",
-    "address": "B-dul București, Ploiești, Prahova",
-    "external_branch_code": "PRF-RO-PH-BUC-02",
-    "latitude": null,
-    "longitude": null,
+    "latitude": 44.9304,
+    "longitude": 26.0302,
     "is_active": true
   }
 ]

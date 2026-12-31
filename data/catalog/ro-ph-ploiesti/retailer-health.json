@@ -1,0 +1,36 @@
+{
+  "region_slug": "ro-ph-ploiesti",
+  "updated_at": "2026-12-31T12:30:50.962Z",
+  "retailers": {
+    "kaufland": {
+      "retailer_slug": "kaufland",
+      "status": "healthy",
+      "active_offer_count": 8413,
+      "last_incoming_count": 8413,
+      "previous_offer_count": 5600,
+      "last_attempt_at": "2026-12-31T12:22:22.370Z",
+      "last_success_at": "2026-12-31T12:22:22.370Z",
+      "last_warning": null
+    },
+    "carrefour": {
+      "retailer_slug": "carrefour",
+      "status": "healthy",
+      "active_offer_count": 12720,
+      "last_incoming_count": 838,
+      "previous_offer_count": 12136,
+      "last_attempt_at": "2026-12-31T12:30:50.962Z",
+      "last_success_at": "2026-12-31T12:30:50.962Z",
+      "last_warning": null
+    },
+    "lidl": {
+      "retailer_slug": "lidl",
+      "status": "healthy",
+      "active_offer_count": 446,
+      "last_incoming_count": 446,
+      "previous_offer_count": 446,
+      "last_attempt_at": "2026-12-31T12:29:57.989Z",
+      "last_success_at": "2026-12-31T12:29:57.989Z",
+      "last_warning": null
+    }
+  }
+}

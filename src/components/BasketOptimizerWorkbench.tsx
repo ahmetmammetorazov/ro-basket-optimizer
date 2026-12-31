@@ -9,7 +9,9 @@ import type {
   ParsedListItem,
   StoreBranch,
 } from "@/domain";
+import type { CatalogHealthReport } from "@/services/ledger";
 import { applyClarificationChip } from "@/services/parser";
+import { RetailerHealthStrip } from "./RetailerHealthStrip";
 
 const EXAMPLE_LIST =
   "1 kg piept de pui, 2 L lapte, 10 buc oua, 1 kg cartofi, 200 g unt";
@@ -61,6 +63,7 @@ interface OptimizeApiResponse {
 interface BasketOptimizerWorkbenchProps {
   initialStores: StoreBranch[];
   initialCatalogMeta: CatalogMeta;
+  initialHealth: CatalogHealthReport;
 }
 
 function formatRon(value: number): string {
@@ -95,11 +98,13 @@ function formatScopeLabel(scope: MatchedBasketLine["store_scope"]): string {
 export function BasketOptimizerWorkbench({
   initialStores,
   initialCatalogMeta,
+  initialHealth,
 }: BasketOptimizerWorkbenchProps) {
   const [rawInput, setRawInput] = useState(EXAMPLE_LIST);
   const [includeLoyaltyPromos, setIncludeLoyaltyPromos] = useState(true);
   const [ignoreBrands, setIgnoreBrands] = useState(true);
   const [useAiSearch, setUseAiSearch] = useState(true);
+  const [minSavingsPerExtraStop, setMinSavingsPerExtraStop] = useState(3);
   const [parsedItems, setParsedItems] = useState<ParsedListItem[]>([]);
   const [result, setResult] = useState<BasketOptimizationResult | null>(null);
   const [catalogMeta, setCatalogMeta] =
@@ -128,6 +133,7 @@ export function BasketOptimizerWorkbench({
     includeLoyalty?: boolean;
     ignoreBrandsFlag?: boolean;
     aiSearch?: boolean;
+    minSavingsThreshold?: number;
     pinnedOffers?: Record<string, string>;
   }) {
     setLoading(true);
@@ -144,6 +150,8 @@ export function BasketOptimizerWorkbench({
           ignoreBrands: payload.ignoreBrandsFlag ?? ignoreBrands,
           requireExplicitQuantity: true,
           useAiSearch: payload.aiSearch ?? useAiSearch,
+          minSavingsPerExtraStopRon:
+            payload.minSavingsThreshold ?? minSavingsPerExtraStop,
           selectedOfferIds: payload.pinnedOffers ?? selectedOfferIds,
         }),
       });
@@ -176,6 +184,10 @@ export function BasketOptimizerWorkbench({
       setResult(data.result);
       setCatalogMeta(data.catalogMeta);
       setSearchMatchesByItemId(data.searchMatchesByItemId ?? {});
+
+      if (data.result.trip_recommendation) {
+        setActiveView(data.result.trip_recommendation.recommended_mode);
+      }
 
       // Keep pickers closed by default since cheapest equivalent per store is auto-selected
       if (payload.rawInput !== undefined) {
@@ -266,6 +278,13 @@ export function BasketOptimizerWorkbench({
     }
   }
 
+  function handleMinSavingsChange(value: number) {
+    setMinSavingsPerExtraStop(value);
+    if (parsedItems.length > 0 && result) {
+      void runOptimization({ items: parsedItems, minSavingsThreshold: value });
+    }
+  }
+
   const activeLines: MatchedBasketLine[] =
     activeView === "single"
       ? (result?.best_single_store?.lines ?? [])
@@ -309,9 +328,9 @@ export function BasketOptimizerWorkbench({
             Grocery & Personal Care Basket Optimizer
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Smart search & disambiguation across Lidl, Kaufland, Carrefour, and
-            Profi in Ploiești — pick exact variants and compare single-store vs.
-            split baskets.
+            Smart search & disambiguation across Lidl, Kaufland, and Carrefour
+            at Ploiești Value Centre — pick exact variants and compare
+            single-store vs. split baskets.
           </p>
         </div>
       </header>
@@ -338,7 +357,7 @@ export function BasketOptimizerWorkbench({
       {/* Configured Ploiești Store Scope */}
       <section className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-          Scoped Ploiești Branches ({initialStores.length})
+          Scoped Ploiești Value Centre Branches ({initialStores.length})
         </p>
         <div className="flex flex-wrap gap-2">
           {initialStores.map((store) => (
@@ -352,6 +371,9 @@ export function BasketOptimizerWorkbench({
           ))}
         </div>
       </section>
+
+      {/* Catalog Freshness & Retailer Health Dashboard */}
+      <RetailerHealthStrip initialHealth={initialHealth} />
 
       {/* Shopping List Input */}
       <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
@@ -423,8 +445,8 @@ export function BasketOptimizerWorkbench({
                   className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
                 />
                 <span>
-                  Include loyalty-card discounts (Lidl Plus, Kaufland Card, Act
-                  for Good, Profi App)
+                  Include loyalty-card discounts (Lidl Plus, Kaufland Card,
+                  Carrefour Act for Good)
                 </span>
               </label>
 
@@ -439,6 +461,31 @@ export function BasketOptimizerWorkbench({
                   AI-Assisted Smart Search (Gemini semantic reranking)
                 </span>
               </label>
+
+              <div className="flex flex-wrap items-center gap-2 text-sm text-slate-700">
+                <label
+                  htmlFor="min-savings-stop-select"
+                  className="text-xs font-medium text-slate-600"
+                >
+                  Min savings to add another store:
+                </label>
+                <select
+                  id="min-savings-stop-select"
+                  value={minSavingsPerExtraStop}
+                  onChange={(e) =>
+                    handleMinSavingsChange(Number(e.target.value))
+                  }
+                  className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-100"
+                >
+                  <option value={0}>0 RON (Always cheapest total)</option>
+                  <option value={3}>3 RON / extra stop (Recommended)</option>
+                  <option value={5}>5 RON / extra stop</option>
+                  <option value={10}>10 RON / extra stop</option>
+                </select>
+                <span className="text-[11px] text-slate-500">
+                  (Ploiești Value Centre walking stops capped at 1 RON)
+                </span>
+              </div>
             </div>
 
             <button
@@ -707,6 +754,60 @@ export function BasketOptimizerWorkbench({
       {/* Optimization Results */}
       {result && (
         <div className="space-y-6">
+          {/* Geography-Aware Trip Recommendation Banner */}
+          {result.trip_recommendation && (
+            <section className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-5 py-4 shadow-xs">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                      Recommended Trip
+                    </span>
+                    {result.trip_recommendation.same_retail_park &&
+                      result.trip_recommendation.retail_park_label && (
+                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-emerald-900 ring-1 ring-emerald-200">
+                          {result.trip_recommendation.retail_park_label}
+                          {result.trip_recommendation.total_distance_km !==
+                            null &&
+                          result.trip_recommendation.retailer_slugs.length > 1
+                            ? ` · ~${Math.round(
+                                result.trip_recommendation.total_distance_km *
+                                  1000
+                              )} m walk`
+                            : ""}
+                        </span>
+                      )}
+                    {!result.trip_recommendation.same_retail_park &&
+                      result.trip_recommendation.total_distance_km !== null &&
+                      result.trip_recommendation.retailer_slugs.length > 1 && (
+                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
+                          ~{result.trip_recommendation.total_distance_km.toFixed(1)}{" "}
+                          km between stops
+                        </span>
+                      )}
+                  </div>
+                  <p className="text-sm font-semibold text-emerald-950">
+                    {result.trip_recommendation.retailer_names.join(" → ")} —{" "}
+                    {formatRon(result.trip_recommendation.total_ron)}
+                  </p>
+                  <p className="text-xs text-emerald-900">
+                    {result.trip_recommendation.reason}
+                  </p>
+                </div>
+                {result.trip_recommendation.savings_vs_single_ron > 0 && (
+                  <div className="rounded-lg bg-white px-3 py-2 text-right ring-1 ring-emerald-200">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
+                      Net Savings vs 1 Store
+                    </p>
+                    <p className="text-base font-bold text-emerald-800">
+                      -{formatRon(result.trip_recommendation.savings_vs_single_ron)}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
           {/* 1-Store vs 2-Store vs 3-Store Trip Comparison Cards */}
           <section className="grid gap-4 md:grid-cols-3">
             {/* 1 Store Trip */}
@@ -721,9 +822,17 @@ export function BasketOptimizerWorkbench({
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    1 Store (Single Trip)
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      1 Store (Single Trip)
+                    </p>
+                    {result.trip_recommendation?.recommended_mode ===
+                      "single" && (
+                      <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                        Recommended
+                      </span>
+                    )}
+                  </div>
                   <h3 className="mt-1 text-lg font-bold text-slate-900">
                     {result.best_single_store
                       ? result.best_single_store.retailer_name
@@ -766,9 +875,16 @@ export function BasketOptimizerWorkbench({
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
-                    2 Stores (One After Another)
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                      2 Stores (One After Another)
+                    </p>
+                    {result.trip_recommendation?.recommended_mode === "two" && (
+                      <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                        Recommended
+                      </span>
+                    )}
+                  </div>
                   <h3 className="mt-1 text-lg font-bold text-slate-900">
                     {result.best_two_store_basket
                       ? result.best_two_store_basket.by_retailer
@@ -822,9 +938,17 @@ export function BasketOptimizerWorkbench({
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">
-                    3 Stores (One After Another)
-                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">
+                      3 Stores (One After Another)
+                    </p>
+                    {result.trip_recommendation?.recommended_mode ===
+                      "three" && (
+                      <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">
+                        Recommended
+                      </span>
+                    )}
+                  </div>
                   <h3 className="mt-1 text-lg font-bold text-slate-900">
                     {result.best_three_store_basket
                       ? result.best_three_store_basket.by_retailer
@@ -908,7 +1032,7 @@ export function BasketOptimizerWorkbench({
                     </div>
 
                     {comp.cheapest_by_retailer.length > 0 && (
-                      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                      <div className="grid gap-2.5 sm:grid-cols-3">
                         {comp.cheapest_by_retailer.map((line, idx) => (
                           <div
                             key={`${comp.requested_item_id}-${line.retailer_slug}`}
@@ -958,12 +1082,12 @@ export function BasketOptimizerWorkbench({
             </section>
           )}
 
-          {/* All 4 Chains Ranking Strip */}
+          {/* All 3 Value Centre Chains Ranking Strip */}
           <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
             <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">
-              All Ploiești Chains — Single-Store Totals
+              All Ploiești Value Centre Chains — Single-Store Totals
             </h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-3 sm:grid-cols-3">
               {result.single_store_rankings.map((store, idx) => (
                 <div
                   key={store.retailer_slug}

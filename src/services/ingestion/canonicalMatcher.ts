@@ -52,7 +52,7 @@ function isBlockedFalsePositive(slug: string, combinedText: string): boolean {
 
 /**
  * Resolves a canonical_product_slug for a real OCR-extracted or web-scraped RawOffer
- * so it can be compared apples-to-apples across Lidl, Kaufland, Carrefour, and Profi.
+ * so it can be compared apples-to-apples across Lidl, Kaufland, and Carrefour.
  */
 export function resolveCanonicalProductSlug(
   offer: RawOffer,

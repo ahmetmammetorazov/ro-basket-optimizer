@@ -121,7 +121,7 @@ describe("Domain contracts — Ploiești (RO-PH)", () => {
   it("rejects branch_verified RawOffer without store_branch_id", () => {
     const result = RawOfferSchema.safeParse({
       external_id: "missing-branch-id",
-      retailer_slug: "profi",
+      retailer_slug: "carrefour",
       store_branch_id: null,
       raw_title: "Pulpe pui 1kg",
       pricing_mode: "per_kg_variable",

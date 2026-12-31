@@ -9,7 +9,15 @@ import type {
   StoreScope,
 } from "@/domain";
 import { normalizeForMatching } from "@/services/parser";
-import { hasSemanticConflict } from "@/services/search/productSearch";
+import { matchesBrandInText } from "@/services/parser/lexicon";
+import {
+  evaluateConceptCompatibility,
+  hasSemanticConflict,
+} from "@/services/search/productSearch";
+import {
+  classifyOfferToConcept,
+  classifyQueryToConcept,
+} from "@/services/taxonomy";
 
 const VARIANT_TO_CANONICAL_SLUGS: Record<string, string[]> = {
   milk: ["lapte-3-5-1l", "zuzu-lapte-3-5-1l"],
@@ -34,13 +42,11 @@ const KNOWN_STORE_BRANDS = new Set([
   "k-classic",
   "k-purland",
   "carrefour classic",
-  "proxi",
   "piata lidl",
   "camara noastra",
   "vreau din romania",
   "drag de romania",
   "filiera calitatii",
-  "profi",
 ]);
 
 const SCOPE_RANK: Record<StoreScope, number> = {
@@ -103,11 +109,10 @@ function matchesBrandPreference(
   offer: RawOffer,
   product: CanonicalProduct
 ): boolean {
-  const target = normalizeForMatching(brandPreference);
-  const candidates = [offer.raw_brand, product.brand, offer.raw_title].filter(
-    (v): v is string => Boolean(v)
-  );
-  return candidates.some((c) => normalizeForMatching(c).includes(target));
+  const combined = [offer.raw_brand, product.brand, offer.raw_title]
+    .filter((v): v is string => Boolean(v))
+    .join(" ");
+  return matchesBrandInText(brandPreference, combined);
 }
 
 export function findMatchingCanonicalSlugs(
@@ -429,8 +434,7 @@ function computeFreeTextTokenMatchScore(
 
   // If brand preference is explicitly requested, it must be present
   if (item.brand_preference !== null) {
-    const brandNorm = normalizeForMatching(item.brand_preference);
-    if (!haystackText.includes(brandNorm)) {
+    if (!matchesBrandInText(item.brand_preference, haystackText)) {
       return 0;
     }
   }
@@ -464,8 +468,8 @@ function isIncompatiblePhysicalDimension(
   const reqIsVol = requestedUnit === "l" || requestedUnit === "ml";
   const offIsMass = offerUnit === "kg" || offerUnit === "g";
   const offIsVol = offerUnit === "l" || offerUnit === "ml";
-  if (reqIsMass && offIsVol) return true;
-  if (reqIsVol && offIsMass) return true;
+  if (reqIsMass && !offIsMass) return true;
+  if (reqIsVol && !offIsVol) return true;
   return false;
 }
 
@@ -481,16 +485,30 @@ export function findCandidateLinesForItem(
   }
 
   const queryNorm = normalizeForMatching(item.normalized_query);
+  const queryConceptId =
+    item.concept_id ??
+    classifyQueryToConcept(item.normalized_query, item.unit)?.concept_id ??
+    null;
   const matchingSlugs = findMatchingCanonicalSlugs(item, canonicalProducts);
   const lines: MatchedBasketLine[] = [];
   const seenOfferIds = new Set<string>();
 
-  // 1. Canonical slug matches first (highest precision)
+  // 1. Canonical slug matches first (highest precision, guarded by Concept Firewall)
   if (matchingSlugs.size > 0) {
     for (const offer of eligibleOffers) {
       if (
         !offer.canonical_product_slug ||
         !matchingSlugs.has(offer.canonical_product_slug)
+      ) {
+        continue;
+      }
+
+      const offerConceptId =
+        offer.concept_id ?? classifyOfferToConcept(offer)?.concept_id ?? null;
+      if (
+        evaluateConceptCompatibility(queryConceptId, offerConceptId) ===
+          "conflict" ||
+        (queryConceptId !== null && offerConceptId === null)
       ) {
         continue;
       }

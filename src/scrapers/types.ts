@@ -143,8 +143,11 @@ export interface RawOfferCandidateInput {
   scraped_at?: string;
 }
 
+export type ScraperSyncMode = "full" | "delta";
+
 export interface ScraperRunContext {
   storeLocation: string;
+  syncMode?: ScraperSyncMode;
   pdfPath?: string;
   searchQueries?: string[];
   now?: Date;

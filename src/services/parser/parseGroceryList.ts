@@ -4,6 +4,7 @@ import {
   type MeasurementUnit,
   type ParsedListItem,
 } from "@/domain";
+import { classifyQueryToConcept } from "@/services/taxonomy";
 import {
   AMBIGUOUS_CATEGORY_RULES,
   BRAND_LEXICON,
@@ -143,10 +144,22 @@ function extractQuantityAndUnit(normalized: string): ExtractedQuantity {
   };
 }
 
+function normalizePunctuationForBrand(value: string): string {
+  return value
+    .replace(/[-–—_/]+/g, " ")
+    .replace(/['’`]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function detectBrand(normalizedPhrase: string): string | null {
+  const punctFree = normalizePunctuationForBrand(normalizedPhrase);
   for (const entry of BRAND_LEXICON) {
     for (const alias of entry.aliases) {
-      if (containsWholePhrase(normalizedPhrase, alias)) {
+      if (
+        containsWholePhrase(normalizedPhrase, alias) ||
+        containsWholePhrase(punctFree, normalizePunctuationForBrand(alias))
+      ) {
         return entry.canonicalName;
       }
     }
@@ -208,6 +221,7 @@ function parseSingleSegment(rawText: string, index: number): ParsedListItem {
   }
 
   const intent = detectProductIntent(normalizedQuery);
+  const conceptMatch = classifyQueryToConcept(normalizedQuery, extracted.unit);
   const allowStoreBrandEquivalent = brandPreference === null;
 
   let confidence = 0.55;
@@ -228,7 +242,9 @@ function parseSingleSegment(rawText: string, index: number): ParsedListItem {
     quantity: extracted.quantity,
     unit: extracted.unit,
     quantity_explicit: extracted.explicit,
-    canonical_category: intent?.category ?? null,
+    canonical_category: intent?.category ?? conceptMatch?.department ?? null,
+    concept_id: conceptMatch?.concept_id ?? null,
+    processing_state: conceptMatch?.processing_state ?? null,
     brand_preference: brandPreference,
     cut_or_variant: intent?.cutOrVariant ?? null,
     allow_store_brand_equivalent: allowStoreBrandEquivalent,

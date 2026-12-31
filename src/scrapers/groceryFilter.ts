@@ -7,7 +7,7 @@ import { normalizeForMatching } from "@/services/parser";
  * soap, diapers, detergents, toilet paper).
  */
 const EXCLUDED_CATEGORY_PATTERN =
-  /\b(electrocasnice|aspiratoare|textile|fashion|imbracaminte|incaltaminte|jucarii|atelier|gradina|parkside|sport|fitness|locuinta|amenajare|mobilier|auto|pet|animale|tutun|tigari|bricolaj|unelte|multimedia|tehnologie|flori|plante)\b/i;
+  /\b(electrocasnice|aspiratoare|textile|fashion|imbracaminte|incaltaminte|jucarii|atelier|gradina|parkside|sport|fitness|locuinta|amenajare|mobilier|auto|pet\s*shop|petshop|pet\s+food|animale|tutun|tigari|bricolaj|unelte|multimedia|tehnologie|flori|plante)\b/i;
 
 const EXCLUDED_TITLE_PATTERN =
   /\b(aspirator|parkside|bormasina|surubelnita|ciocan|fierastrau|pantaloni|tricou|geaca|hanorac|pulover|pijama|blugi|colanti|fleece|esmara|livergy|crivit|sosete|papuci|lenjerie|incaltaminte|perna|pilota|prosop\b|bumbac|tigaie|oala|crati[t]a|farfurie|cuptor electric|jucarie|hrana.*cain|hrana.*pisic|hrana umeda|pentru pisici|pentru caini|mini dog|dog food|cat food|pedigree|whiskas|friskies|nisip pisici|lumanare|bec led|baterii|prelungitor|vopsea.*oua|vopsea granulata|phalaenopsis|orhidee|kalanchoe|spathiphyllum|buchet\s+(?:de\s+)?(?:lalele|trandafiri|crizanteme|flori)|in ghiveci|diametru ghiveci|diametru vas|inaltime planta|vas ceramic|trandafir\b|marimi:\s*[smlx]|material:\s*(?:poliester|plastic)|scaun auto|servetele umede auto|solutie de degivrare|banda elastica|banda sport|benzi pentru fitness|gimnastica|antrenament|bandaj pentru fixare|set curatenie|set de coafat|periuta de dinti electrica)\b/i;

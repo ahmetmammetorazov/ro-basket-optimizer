@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import { Prisma } from "@prisma/client";
@@ -21,7 +22,22 @@ import {
   getCatalogStorePaths,
   loadLivePloiestiOffersSync,
 } from "@/services/ingestion";
+import {
+  appendPriceObservations,
+  evaluateRetailerSyncGuard,
+  loadRetailerHealthSnapshotSync,
+  saveRetailerHealthEntries,
+  type RetailerHealthEntry,
+  type RetailerSyncGuardDecision,
+} from "@/services/ledger";
+import { classifyOfferToConcept } from "@/services/taxonomy";
 import { computeOfferDedupeKey, parsePackSize } from "./normalizer";
+import {
+  diffAndUpdateItemCache,
+  loadSyncCacheSync,
+  saveSyncCache,
+  type ItemDeltaSummary,
+} from "./smartCache";
 import type {
   LoyaltyTier,
   NormalizedOffer,
@@ -104,7 +120,7 @@ function mapPackForDomainOffer(offer: NormalizedOffer): {
     /(?:^|\s)(?:per|\/)\s*kg\b/i.test(offer.pack_size_raw) ||
     /(?:^|\s)(?:per|\/)\s*100\s*g\b/i.test(offer.pack_size_raw);
 
-  if (parsed.baseUnit === "kg" && parsed.totalBaseQuantity) {
+  if (parsed.baseUnit === "kg" && parsed.totalBaseQuantity && parsed.totalBaseQuantity > 0.0005) {
     if (isVariableWeight) {
       return {
         pricingMode: "per_kg_variable",
@@ -116,7 +132,7 @@ function mapPackForDomainOffer(offer: NormalizedOffer): {
     if (parsed.totalBaseQuantity < 1) {
       return {
         pricingMode: "fixed_pack",
-        packSizeValue: Math.round(parsed.totalBaseQuantity * 1000),
+        packSizeValue: Math.max(1, Math.round(parsed.totalBaseQuantity * 1000)),
         packSizeUnit: "g",
         normalizedUnit: "kg",
       };
@@ -129,11 +145,11 @@ function mapPackForDomainOffer(offer: NormalizedOffer): {
     };
   }
 
-  if (parsed.baseUnit === "l" && parsed.totalBaseQuantity) {
+  if (parsed.baseUnit === "l" && parsed.totalBaseQuantity && parsed.totalBaseQuantity > 0.0005) {
     if (parsed.totalBaseQuantity < 1) {
       return {
         pricingMode: "fixed_pack",
-        packSizeValue: Math.round(parsed.totalBaseQuantity * 1000),
+        packSizeValue: Math.max(1, Math.round(parsed.totalBaseQuantity * 1000)),
         packSizeUnit: "ml",
         normalizedUnit: "l",
       };
@@ -195,6 +211,14 @@ export function normalizedOfferToRawOffer(
       ).toFixed(4)
     );
 
+  const conceptClassification = classifyOfferToConcept({
+    raw_title: offer.product_name,
+    raw_brand: offer.brand,
+    category_hint: offer.category,
+    pack_size_unit: pack.packSizeUnit,
+    normalized_unit: pack.normalizedUnit,
+  });
+
   const rawOffer = RawOfferSchema.parse({
     external_id: offer.external_id ?? `${offer.retailer}-${dedupeKey.slice(0, 16)}`,
     retailer_slug: offer.retailer,
@@ -203,6 +227,8 @@ export function normalizedOfferToRawOffer(
     raw_brand: offer.brand,
     category_hint: offer.category,
     canonical_product_slug: null,
+    concept_id: conceptClassification?.concept_id ?? null,
+    processing_state: conceptClassification?.processing_state ?? null,
     pricing_mode: pack.pricingMode,
     pack_size_value: pack.packSizeValue,
     pack_size_unit: pack.packSizeUnit,
@@ -335,6 +361,8 @@ export async function upsertNormalizedOffersToPrisma(
         where: { dedupeKey },
         update: {
           ingestionRunId: run.id,
+          conceptId: bridged.concept_id ?? null,
+          processingState: bridged.processing_state ?? null,
           rawTitle: offer.product_name,
           rawBrand: offer.brand,
           packSizeRaw: offer.pack_size_raw || null,
@@ -380,6 +408,8 @@ export async function upsertNormalizedOffersToPrisma(
           externalProductId: bridged.external_id,
           normalizedProductKey,
           dedupeKey,
+          conceptId: bridged.concept_id ?? null,
+          processingState: bridged.processing_state ?? null,
           rawTitle: offer.product_name,
           rawBrand: offer.brand,
           pricingMode: bridged.pricing_mode,
@@ -433,6 +463,31 @@ export async function upsertNormalizedOffersToPrisma(
           isActive: true,
         },
       });
+      await prisma.priceObservation.create({
+        data: {
+          retailerId: retailerRow.id,
+          regionId: region.id,
+          ingestionRunId: run.id,
+          externalProductId: bridged.external_id,
+          conceptId: bridged.concept_id ?? null,
+          rawTitle: offer.product_name,
+          regularPriceRon: new Prisma.Decimal(bridged.regular_price_ron),
+          promoPriceRon:
+            bridged.promo_price_ron !== null
+              ? new Prisma.Decimal(bridged.promo_price_ron)
+              : null,
+          effectivePriceRon: new Prisma.Decimal(offer.active_price_ron),
+          normalizedUnitPriceRon:
+            bridged.normalized_unit_price_ron !== null
+              ? new Prisma.Decimal(bridged.normalized_unit_price_ron)
+              : null,
+          normalizedUnit: bridged.normalized_unit,
+          loyaltyTier: offer.loyalty_tier,
+          sourceType: offer.source_type,
+          confidenceScore: new Prisma.Decimal(bridged.provenance.confidence_score),
+          observedAt: new Date(offer.scraped_at),
+        },
+      });
       upserted += 1;
     }
 
@@ -465,40 +520,220 @@ export async function upsertNormalizedOffersToPrisma(
   };
 }
 
+export interface LocalCatalogSyncOptions {
+  forceReplace?: boolean;
+  maxDropRatio?: number;
+  /**
+   * - `"replace"` (default, used in full syncs): replaces a retailer's catalog slice
+   *   atomically after passing the Last-Known-Good anomaly guard.
+   * - `"delta_merge"` (used in fast daily `--mode=delta` syncs): overlays freshly
+   *   scraped promo & volatile-aisle offers onto the cached everyday baseline without
+   *   wiping out unchanged shelf SKUs.
+   */
+  mergeMode?: "replace" | "delta_merge";
+  now?: Date;
+}
+
+export interface LocalCatalogSyncResult {
+  written: number;
+  totalLiveOffers: number;
+  ledgerAppended: number;
+  heldRetailers: RetailerSyncGuardDecision[];
+  deltaSummary: Pick<
+    ItemDeltaSummary,
+    "newItems" | "changedItems" | "unchangedItems"
+  >;
+}
+
 /**
- * Syncs validated NormalizedOffers into the local JSON catalog store used by
- * the Next.js workbench when running without a live Postgres DB.
+ * Syncs validated NormalizedOffers into the local JSON catalog store with:
+ * 1. Last-Known-Good Anomaly Guard (blocks >35% sudden retailer SKU drops in replace mode)
+ * 2. Smart Delta Merge (`delta_merge` preserves cached everyday SKUs while updating promos/changes)
+ * 3. Item-level Checksum Diffing (`sync-cache.json`)
+ * 4. Append-only Price Ledger (`price-ledger.jsonl`) recording new/changed prices
+ * 5. Retailer Health Snapshot (`retailer-health.json`)
  */
 export async function syncNormalizedOffersToLocalCatalog(
   offers: NormalizedOffer[],
-  workspaceRoot: string = process.cwd()
-): Promise<{ written: number; totalLiveOffers: number }> {
+  workspaceRoot: string = process.cwd(),
+  options: LocalCatalogSyncOptions = {}
+): Promise<LocalCatalogSyncResult> {
+  const now = options.now ?? new Date();
+  const mergeMode = options.mergeMode ?? "replace";
   const canonicalProducts = loadPloiestiCanonicalProducts();
   const paths = getCatalogStorePaths(workspaceRoot);
   await fsp.mkdir(paths.catalogDir, { recursive: true });
 
-  const syncedRetailers = new Set(offers.map((o) => o.retailer));
   const existing = loadLivePloiestiOffersSync(workspaceRoot);
-  // Replace stale offers for retailers included in this fresh batch while preserving other retailers
-  const byId = new Map(
-    existing
-      .filter((o) => !syncedRetailers.has(o.retailer_slug as ScraperRetailer))
-      .map((o) => [o.external_id, o])
-  );
+  const existingHealth = loadRetailerHealthSnapshotSync(workspaceRoot);
+  const syncCache = loadSyncCacheSync(workspaceRoot);
 
+  // Group incoming offers by retailer
+  const incomingByRetailer = new Map<ScraperRetailer, NormalizedOffer[]>();
   for (const offer of offers) {
-    const bridged = normalizedOfferToRawOffer(offer, canonicalProducts);
-    byId.set(bridged.external_id, bridged);
+    const list = incomingByRetailer.get(offer.retailer) ?? [];
+    list.push(offer);
+    incomingByRetailer.set(offer.retailer, list);
+  }
+
+  // Count previous active offers per retailer
+  const existingCountByRetailer = new Map<string, number>();
+  for (const o of existing) {
+    existingCountByRetailer.set(
+      o.retailer_slug,
+      (existingCountByRetailer.get(o.retailer_slug) ?? 0) + 1
+    );
+  }
+
+  const allowedRetailers = new Set<ScraperRetailer>();
+  const heldRetailers: RetailerSyncGuardDecision[] = [];
+  const healthUpdates: RetailerHealthEntry[] = [];
+
+  for (const [retailer, retailerOffers] of incomingByRetailer.entries()) {
+    const previousCount = existingCountByRetailer.get(retailer) ?? 0;
+    const prevSuccessAt =
+      existingHealth?.retailers[retailer]?.last_success_at ?? null;
+
+    if (mergeMode === "delta_merge" && previousCount > 0) {
+      if (retailerOffers.length > 0) {
+        allowedRetailers.add(retailer);
+      } else {
+        healthUpdates.push({
+          retailer_slug: retailer,
+          status: "held_last_known_good",
+          active_offer_count: previousCount,
+          last_incoming_count: 0,
+          previous_offer_count: previousCount,
+          last_attempt_at: now.toISOString(),
+          last_success_at: prevSuccessAt,
+          last_warning: `Delta sync returned 0 offers for ${retailer}; preserving cached baseline (${previousCount} SKUs).`,
+        });
+      }
+      continue;
+    }
+
+    const decision = evaluateRetailerSyncGuard({
+      retailer,
+      previousCount,
+      incomingCount: retailerOffers.length,
+      maxDropRatio: options.maxDropRatio,
+      forceReplace: options.forceReplace,
+    });
+
+    if (decision.allowed) {
+      allowedRetailers.add(retailer);
+      healthUpdates.push({
+        retailer_slug: retailer,
+        status: "healthy",
+        active_offer_count: retailerOffers.length,
+        last_incoming_count: retailerOffers.length,
+        previous_offer_count: previousCount,
+        last_attempt_at: now.toISOString(),
+        last_success_at: now.toISOString(),
+        last_warning: null,
+      });
+    } else {
+      heldRetailers.push(decision);
+      healthUpdates.push({
+        retailer_slug: retailer,
+        status: decision.heldLastKnownGood ? "held_last_known_good" : "degraded",
+        active_offer_count: previousCount,
+        last_incoming_count: retailerOffers.length,
+        previous_offer_count: previousCount,
+        last_attempt_at: now.toISOString(),
+        last_success_at: prevSuccessAt,
+        last_warning: decision.reason,
+      });
+    }
+  }
+
+  // In replace mode: keep untouched/held retailers and replace allowed retailers.
+  // In delta_merge mode: keep all existing non-stale offers (<= 14 days expired) and overlay incoming updates.
+  const staleCutoffMs = now.getTime() - 14 * 24 * 3_600_000;
+  const byId = new Map<string, RawOffer>();
+  for (const existingOffer of existing) {
+    const slug = existingOffer.retailer_slug as ScraperRetailer;
+    if (mergeMode === "replace" && allowedRetailers.has(slug)) {
+      continue;
+    }
+    if (mergeMode === "delta_merge" && allowedRetailers.has(slug)) {
+      const validToMs = Date.parse(existingOffer.provenance.valid_to);
+      if (Number.isFinite(validToMs) && validToMs < staleCutoffMs) {
+        continue;
+      }
+    }
+    byId.set(existingOffer.external_id, existingOffer);
+  }
+
+  const acceptedNormalized: NormalizedOffer[] = [];
+  const newlyBridgedAccepted: RawOffer[] = [];
+  for (const offer of offers) {
+    if (!allowedRetailers.has(offer.retailer)) continue;
+    try {
+      const bridged = normalizedOfferToRawOffer(offer, canonicalProducts);
+      byId.set(bridged.external_id, bridged);
+      newlyBridgedAccepted.push(bridged);
+      acceptedNormalized.push(offer);
+    } catch {
+      // Isolate single malformed item without breaking the batch
+    }
   }
 
   const merged = Array.from(byId.values());
-  await fsp.writeFile(
-    paths.liveOffersPath,
-    JSON.stringify(merged, null, 2),
-    "utf8"
-  );
 
-  return { written: offers.length, totalLiveOffers: merged.length };
+  // Compute post-merge health counts for delta_merge retailers
+  if (mergeMode === "delta_merge") {
+    for (const retailer of allowedRetailers) {
+      const finalCount = merged.filter((o) => o.retailer_slug === retailer).length;
+      const incomingCount = incomingByRetailer.get(retailer)?.length ?? 0;
+      const previousCount = existingCountByRetailer.get(retailer) ?? 0;
+      healthUpdates.push({
+        retailer_slug: retailer,
+        status: "healthy",
+        active_offer_count: finalCount,
+        last_incoming_count: incomingCount,
+        previous_offer_count: previousCount,
+        last_attempt_at: now.toISOString(),
+        last_success_at: now.toISOString(),
+        last_warning: null,
+      });
+    }
+  }
+
+  const delta = diffAndUpdateItemCache(syncCache, acceptedNormalized, now);
+  if (acceptedNormalized.length > 0) {
+    await saveSyncCache(syncCache, workspaceRoot, now);
+  }
+
+  if (allowedRetailers.size > 0 || !fs.existsSync(paths.liveOffersPath)) {
+    await fsp.writeFile(
+      paths.liveOffersPath,
+      JSON.stringify(merged, null, 2),
+      "utf8"
+    );
+  }
+
+  // Record append-only price observations for accepted offers & update retailer health snapshot
+  const ledgerResult = await appendPriceObservations(newlyBridgedAccepted, {
+    workspaceRoot,
+    observedAt: now,
+  });
+
+  if (healthUpdates.length > 0) {
+    await saveRetailerHealthEntries(healthUpdates, workspaceRoot, now);
+  }
+
+  return {
+    written: newlyBridgedAccepted.length,
+    totalLiveOffers: merged.length,
+    ledgerAppended: ledgerResult.appended,
+    heldRetailers,
+    deltaSummary: {
+      newItems: delta.newItems,
+      changedItems: delta.changedItems,
+      unchangedItems: delta.unchangedItems,
+    },
+  };
 }
 
 export interface DryRunReportPayload {

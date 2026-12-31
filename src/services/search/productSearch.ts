@@ -1,6 +1,18 @@
 import type { CanonicalProduct, ParsedListItem, RawOffer } from "@/domain";
 import { resolveCanonicalProductSlug } from "@/services/ingestion/canonicalMatcher";
-import { normalizeForMatching } from "@/services/parser";
+import { matchesBrandInText } from "@/services/parser/lexicon";
+import { normalizeForMatching } from "@/services/parser/text";
+import {
+  classifyOfferToConcept,
+  classifyQueryToConcept,
+} from "@/services/taxonomy";
+import {
+  Bm25CatalogIndex,
+  computeTrigramSimilarity,
+  fuseRanksWithRrf,
+  stemGroceryToken,
+  tokenizeStemmed,
+} from "./bm25Index";
 
 const SEARCH_STOP_WORDS = new Set([
   "de",
@@ -314,15 +326,65 @@ function toComparableBaseGramsOrMl(
 export interface SearchCandidatesOptions {
   canonicalProducts?: CanonicalProduct[];
   idfMap?: Map<string, number>;
+  bm25Index?: Bm25CatalogIndex;
   maxResults?: number;
   /** When true, searches across all brands to find the cheapest equivalent product. */
   ignoreBrands?: boolean;
 }
 
 /**
- * Smart hybrid search combining IDF-weighted tokens, Romanian/English synonyms,
- * fuzzy typo tolerance, brand protection, canonical alignment, pack-size affinity,
- * and automatic ambiguity detection so users can pick the exact product they want.
+ * One-directional concept compatibility: e.g. generic `milk_cow` may include
+ * `milk_lactose_free` equivalents, while `milk_lactose_free` never accepts
+ * regular lactose milk.
+ */
+const COMPATIBLE_CHILD_CONCEPTS: Readonly<Record<string, readonly string[]>> = {
+  milk_cow: ["milk_lactose_free"],
+};
+
+export function evaluateConceptCompatibility(
+  queryConceptId: string | null,
+  offerConceptId: string | null
+): "exact" | "compatible" | "conflict" | "unknown" {
+  if (!queryConceptId || !offerConceptId) {
+    return "unknown";
+  }
+  if (queryConceptId === offerConceptId) {
+    return "exact";
+  }
+  if (COMPATIBLE_CHILD_CONCEPTS[queryConceptId]?.includes(offerConceptId)) {
+    return "compatible";
+  }
+  return "conflict";
+}
+
+function buildWeightedBm25Terms(
+  queryTokens: string[]
+): Array<{ term: string; weight: number }> {
+  const weights = new Map<string, number>();
+
+  for (const rawTok of queryTokens) {
+    const stemmed = stemGroceryToken(rawTok);
+    weights.set(stemmed, Math.max(weights.get(stemmed) ?? 0, 1.0));
+    const syns = SYNONYM_MAP.get(rawTok) ?? [];
+    for (const syn of syns) {
+      const synStem = stemGroceryToken(syn);
+      weights.set(synStem, Math.max(weights.get(synStem) ?? 0, 0.78));
+    }
+  }
+
+  return Array.from(weights.entries()).map(([term, weight]) => ({
+    term,
+    weight,
+  }));
+}
+
+/**
+ * Per-Retailer Hybrid Search Engine combining:
+ * 1. Hard Concept & Processing-State Firewall (from Step 1 taxonomy)
+ * 2. Channel A: Exact Concept Equivalence
+ * 3. Channel B: Okapi BM25 with Romanian morphology stemming + RO/EN synonyms
+ * 4. Channel C: Character 3-gram cosine similarity (typo/spelling resilience)
+ * Fused via weighted Reciprocal Rank Fusion (RRF) + pack-size proximity & ambiguity detection.
  */
 export function searchCandidatesForItem(
   item: ParsedListItem,
@@ -342,10 +404,12 @@ export function searchCandidatesForItem(
 
   const maxResults = options.maxResults ?? 8;
   const idfMap = options.idfMap ?? buildCatalogIdf(eligibleOffers);
+  const bm25Index = options.bm25Index ?? new Bm25CatalogIndex(eligibleOffers);
   const canonicalProducts = options.canonicalProducts ?? [];
 
   const queryNorm = normalizeForMatching(item.normalized_query);
   const queryTokens = tokenizeSearchText(item.normalized_query);
+  const queryStemmedTokens = tokenizeStemmed(item.normalized_query);
 
   if (queryTokens.length === 0) {
     return {
@@ -358,38 +422,98 @@ export function searchCandidatesForItem(
     };
   }
 
+  const queryConceptId =
+    item.concept_id ??
+    classifyQueryToConcept(item.normalized_query, item.unit)?.concept_id ??
+    null;
+
   const defaultIdf = Math.log(eligibleOffers.length + 2) + 1;
   const totalQueryWeight = queryTokens.reduce(
     (sum, tok) => sum + (idfMap.get(tok) ?? defaultIdf),
     0
   );
+  const weightedBm25Terms = buildWeightedBm25Terms(queryTokens);
 
   const requestedDim = toComparableBaseGramsOrMl(item.quantity, item.unit);
   const explicitSizeRequested = item.unit !== "buc" || item.quantity > 1;
 
-  const scored: SearchCandidateOption[] = [];
+  interface CandidateSignals {
+    offer: RawOffer;
+    conceptRelation: "exact" | "compatible" | "unknown";
+    bm25Score: number;
+    trigramScore: number;
+    lexicalCoverage: number;
+    tokenRatio: number;
+    phraseBonus: number;
+    packBonus: number;
+    reasons: string[];
+  }
+
+  const eligibleSignals: CandidateSignals[] = [];
 
   for (const offer of eligibleOffers) {
     const offerText = [offer.raw_brand ?? "", offer.raw_title].join(" ");
     const offerNorm = normalizeForMatching(offerText);
 
+    // 1. Strict physical-dimension firewall:
+    // mass queries (kg/g) only match mass offers; volume queries (l/ml) only match volume offers
+    const reqIsMass = item.unit === "kg" || item.unit === "g";
+    const reqIsVol = item.unit === "l" || item.unit === "ml";
+    const offIsMass =
+      offer.pack_size_unit === "kg" || offer.pack_size_unit === "g";
+    const offIsVol =
+      offer.pack_size_unit === "l" || offer.pack_size_unit === "ml";
+    if (reqIsMass && !offIsMass) {
+      continue;
+    }
+    if (reqIsVol && !offIsVol) {
+      continue;
+    }
+
+    // 2. Hard Concept & Processing-State Firewall
+    const offerConceptId =
+      offer.concept_id ?? classifyOfferToConcept(offer)?.concept_id ?? null;
+    const conceptRelation = evaluateConceptCompatibility(
+      queryConceptId,
+      offerConceptId
+    );
+    if (conceptRelation === "conflict") {
+      continue;
+    }
+    // When the query maps to a curated supermarket concept, reject unclassified offers
+    // (e.g., quail eggs, milk chocolate bars, or cola ice cream excluded by concept guards).
+    if (queryConceptId !== null && offerConceptId === null) {
+      continue;
+    }
+
     if (hasSemanticConflict(queryNorm, offerNorm)) {
       continue;
     }
 
-    // Do not cross-match liquid queries (L/ml) with solid mass items (kg/g) or vice versa
-    const reqIsMass = item.unit === "kg" || item.unit === "g";
-    const reqIsVol = item.unit === "l" || item.unit === "ml";
-    const offIsMass = offer.pack_size_unit === "kg" || offer.pack_size_unit === "g";
-    const offIsVol = offer.pack_size_unit === "l" || offer.pack_size_unit === "ml";
-    if ((reqIsMass && offIsVol) || (reqIsVol && offIsMass)) {
-      continue;
+    // 3. Brand enforcement when ignoreBrands is false and user named a brand
+    if (!options.ignoreBrands && item.brand_preference !== null) {
+      if (!matchesBrandInText(item.brand_preference, offerText)) {
+        continue;
+      }
     }
 
-    // Strict brand enforcement ONLY when ignoreBrands is false and user named a brand
-    if (!options.ignoreBrands && item.brand_preference !== null) {
-      const brandNorm = normalizeForMatching(item.brand_preference);
-      if (!offerNorm.includes(brandNorm)) {
+    // 3b. Explicit qualifier/diet enforcement (e.g. "zero", "fara zahar", "picant", "fara lactoza")
+    const wantsZeroSugar = /\b(zero|fara\s+zahar|sugar\s+free|light)\b/i.test(
+      queryNorm
+    );
+    const offerIsZeroSugar = /\b(zero|fara\s+zahar|sugar\s+free|light)\b/i.test(
+      offerNorm
+    );
+    if (wantsZeroSugar && !offerIsZeroSugar) {
+      continue;
+    }
+    if (/\b(picant|picanta|iute|spicy|hot)\b/i.test(queryNorm)) {
+      if (!/\b(picant|picanta|iute|spicy|hot|chili|chilli)\b/i.test(offerNorm)) {
+        continue;
+      }
+    }
+    if (/\b(fara\s+lactoza|lactose\s+free)\b/i.test(queryNorm)) {
+      if (!/\b(fara\s+lactoza|lactose\s+free)\b/i.test(offerNorm)) {
         continue;
       }
     }
@@ -398,6 +522,7 @@ export function searchCandidatesForItem(
       [offerText, offer.category_hint ?? ""].join(" ")
     );
     const titleTokens = tokenizeSearchText(offerText);
+    const titleStemmed = tokenizeStemmed(offerText);
 
     let matchedWeight = 0;
     let exactMatches = 0;
@@ -405,9 +530,15 @@ export function searchCandidatesForItem(
     let fuzzyMatches = 0;
     let titleDirectHits = 0;
 
-    for (const qTok of queryTokens) {
+    for (let i = 0; i < queryTokens.length; i += 1) {
+      const qTok = queryTokens[i]!;
+      const qStem = queryStemmedTokens[i] ?? stemGroceryToken(qTok);
       const weight = idfMap.get(qTok) ?? defaultIdf;
-      const inTitle = tokenMatchesHaystack(qTok, titleTokens);
+
+      const stemmedHit = titleStemmed.includes(qStem);
+      const inTitle = stemmedHit
+        ? "exact"
+        : tokenMatchesHaystack(qTok, titleTokens);
       const inAny = inTitle ?? tokenMatchesHaystack(qTok, offerTokens);
 
       if (inAny === "exact") {
@@ -430,99 +561,262 @@ export function searchCandidatesForItem(
     const weightedCoverage =
       totalQueryWeight > 0 ? matchedWeight / totalQueryWeight : 0;
 
-    // Require meaningful title overlap so category-only matches don't pollute results
-    if (titleDirectHits === 0) continue;
-    if (queryTokens.length === 1 && matchedTokenCount < 1) continue;
-    if (queryTokens.length === 2 && tokenRatio < 0.99 && weightedCoverage < 0.7) {
+    const bm25Score = bm25Index.scoreDocument(
+      offer.external_id,
+      weightedBm25Terms
+    );
+    const trigramScore = computeTrigramSimilarity(queryNorm, offerNorm);
+
+    const isConceptMatch =
+      conceptRelation === "exact" || conceptRelation === "compatible";
+
+    // When ignoreBrands is false and user typed an unrecognized brand/variant token
+    // that isn't a generic category word, don't let a broad concept bypass lexical match.
+    const strictLexicalOverride =
+      !options.ignoreBrands &&
+      item.brand_preference === null &&
+      isConceptMatch &&
+      queryConceptId === "carbonated_soft_drink" &&
+      titleDirectHits === 0;
+    if (strictLexicalOverride) {
       continue;
     }
-    if (queryTokens.length >= 3 && tokenRatio < 0.5 && weightedCoverage < 0.55) {
-      continue;
-    }
 
-    let score = weightedCoverage * 62;
-    const reasons: string[] = [];
-
-    // Full phrase bonus
-    if (offerNorm.includes(queryNorm)) {
-      score += 22;
-      reasons.push("Exact phrase match");
-    } else if (tokenRatio === 1) {
-      score += 14;
-      reasons.push("All terms matched");
-    }
-
-    // Brand preference bonus
-    if (item.brand_preference !== null) {
-      score += 12;
-      reasons.push(`Brand: ${item.brand_preference}`);
-    }
-
-    // Canonical staple alignment check
-    if (canonicalProducts.length > 0 && item.cut_or_variant) {
-      const resolvedSlug =
-        offer.canonical_product_slug ??
-        resolveCanonicalProductSlug(offer, canonicalProducts);
-      if (resolvedSlug) {
-        score += 10;
-        reasons.push("Core staple match");
+    // Gate: accept if exact/compatible concept match OR strong lexical/BM25/trigram match
+    if (!isConceptMatch) {
+      const strongTrigram = trigramScore >= 0.34 && bm25Score > 0;
+      const singleWordTrigram =
+        queryTokens.length === 1 && trigramScore >= 0.38;
+      if (titleDirectHits === 0 && !strongTrigram && !singleWordTrigram) {
+        continue;
+      }
+      if (
+        queryTokens.length === 1 &&
+        matchedTokenCount < 1 &&
+        !singleWordTrigram
+      ) {
+        continue;
+      }
+      if (
+        queryTokens.length === 2 &&
+        tokenRatio < 0.99 &&
+        weightedCoverage < 0.7 &&
+        !strongTrigram
+      ) {
+        continue;
+      }
+      if (
+        queryTokens.length >= 3 &&
+        tokenRatio < 0.5 &&
+        weightedCoverage < 0.55 &&
+        !strongTrigram
+      ) {
+        continue;
       }
     }
 
-    // Pack-size proximity bonus when user typed a specific weight/volume
-    if (explicitSizeRequested && requestedDim) {
-      const offerDim = toComparableBaseGramsOrMl(
-        offer.pack_size_value,
-        offer.pack_size_unit
-      );
-      if (offerDim && offerDim.dim === requestedDim.dim) {
-        const diffRatio =
-          Math.abs(offerDim.amount - requestedDim.amount) /
-          Math.max(1, requestedDim.amount);
-        if (diffRatio <= 0.15) {
-          score += 10;
-          reasons.push("Exact pack size");
-        } else if (diffRatio <= 0.4) {
-          score += 4;
+    const reasons: string[] = [];
+    if (conceptRelation === "exact") {
+      reasons.push("Exact concept match");
+    } else if (conceptRelation === "compatible") {
+      reasons.push("Compatible equivalent");
+    }
+
+    let phraseBonus = 0;
+    const queryPunctFree = queryNorm.replace(/[-–—_/]+/g, " ");
+    const offerPunctFree = offerNorm.replace(/[-–—_/]+/g, " ");
+    if (offerNorm.includes(queryNorm) || offerPunctFree.includes(queryPunctFree)) {
+      phraseBonus = 14;
+      reasons.push("Exact phrase match");
+    } else if (tokenRatio === 1) {
+      phraseBonus = 8;
+      if (reasons.length === 0) reasons.push("All terms matched");
+    }
+
+    if (item.brand_preference !== null) {
+      if (matchesBrandInText(item.brand_preference, offerText)) {
+        phraseBonus += options.ignoreBrands ? 6 : 12;
+        if (!options.ignoreBrands) {
+          reasons.push(`Brand: ${item.brand_preference}`);
         }
       }
     }
 
-    // Slight penalty for single-word queries matching inside a long composite title
-    if (queryTokens.length === 1 && titleTokens.length > 5) {
-      score -= 6;
+    // Slightly favor classic/original over specialty flavors (lime/vanilla/twist) when user didn't ask for a flavor
+    if (
+      queryConceptId === "soft_drink_cola" &&
+      !wantsZeroSugar &&
+      !/\b(lime|lamaie|vanilie|vanilla|twist|cherry|cirese|mango|vintage|cafeina)\b/i.test(
+        queryNorm
+      ) &&
+      /\b(lime|lamaie|vanilie|vanilla|twist|cherry|cirese|mango|vintage)\b/i.test(
+        offerNorm
+      )
+    ) {
+      phraseBonus -= 6;
+    }
+
+    if (canonicalProducts.length > 0 && item.cut_or_variant) {
+      const resolvedSlug =
+        offer.canonical_product_slug ??
+        resolveCanonicalProductSlug(offer, canonicalProducts);
+      if (resolvedSlug && reasons.length === 0) {
+        reasons.push("Core staple match");
+      }
+    }
+
+    let packBonus = 0;
+    if (explicitSizeRequested) {
+      if (requestedDim) {
+        const offerDim = toComparableBaseGramsOrMl(
+          offer.pack_size_value,
+          offer.pack_size_unit
+        );
+        if (offerDim && offerDim.dim === requestedDim.dim) {
+          const diffRatio =
+            Math.abs(offerDim.amount - requestedDim.amount) /
+            Math.max(1, requestedDim.amount);
+          if (diffRatio <= 0.15) {
+            packBonus = 12;
+            reasons.push("Exact pack size");
+          } else if (diffRatio <= 0.4) {
+            packBonus = 5;
+          }
+        }
+      } else if (
+        item.unit === "buc" &&
+        offer.pack_size_unit === "buc" &&
+        item.quantity > 1
+      ) {
+        const diffRatio =
+          Math.abs(offer.pack_size_value - item.quantity) /
+          Math.max(1, item.quantity);
+        if (diffRatio <= 0.1) {
+          packBonus = 12;
+          reasons.push("Exact pack size");
+        } else if (diffRatio <= 0.35) {
+          packBonus = 5;
+        }
+      }
     }
 
     if (synonymMatches > 0 && reasons.length === 0) {
       reasons.push("Synonym match");
     }
-    if (fuzzyMatches > 0) {
+    if (fuzzyMatches > 0 || (trigramScore >= 0.35 && exactMatches === 0)) {
       reasons.push("Typo-tolerant match");
     }
 
-    const clampedScore = Math.max(1, Math.min(100, Math.round(score)));
-    if (clampedScore < 35) continue;
-
-    scored.push({
+    eligibleSignals.push({
       offer,
-      relevance_score: clampedScore,
-      match_reason:
-        reasons.length > 0 ? reasons.join(" · ") : "Keyword relevance match",
-      pack_size_label: formatPackSizeLabel(offer),
-      unit_price_label: formatUnitPriceLabel(offer),
+      conceptRelation,
+      bm25Score,
+      trigramScore,
+      lexicalCoverage: weightedCoverage,
+      tokenRatio,
+      phraseBonus,
+      packBonus,
+      reasons,
     });
   }
 
-  // Sort primarily by relevance score (descending), then by lowest unit/effective price
-  scored.sort((a, b) => {
-    if (Math.abs(b.relevance_score - a.relevance_score) >= 3) {
-      return b.relevance_score - a.relevance_score;
-    }
-    const unitA = a.offer.normalized_unit_price_ron ?? a.offer.effective_price_ron;
-    const unitB = b.offer.normalized_unit_price_ron ?? b.offer.effective_price_ron;
-    if (unitA !== unitB) return unitA - unitB;
-    return a.offer.effective_price_ron - b.offer.effective_price_ron;
+  if (eligibleSignals.length === 0) {
+    return {
+      itemId: item.id,
+      rawQuery: item.raw_text,
+      isAmbiguousMatch: false,
+      ambiguityHint: null,
+      aiReranked: false,
+      candidates: [],
+    };
+  }
+
+  // Channel A: Exact/compatible concept equivalence (ordered exact-first, then cheapest unit price)
+  const conceptChannelIds = eligibleSignals
+    .filter(
+      (s) => s.conceptRelation === "exact" || s.conceptRelation === "compatible"
+    )
+    .sort((a, b) => {
+      if (a.conceptRelation !== b.conceptRelation) {
+        return a.conceptRelation === "exact" ? -1 : 1;
+      }
+      const unitA =
+        a.offer.normalized_unit_price_ron ?? a.offer.effective_price_ron;
+      const unitB =
+        b.offer.normalized_unit_price_ron ?? b.offer.effective_price_ron;
+      return unitA - unitB;
+    })
+    .map((s) => s.offer.external_id);
+
+  // Channel B: Stemmed Okapi BM25 lexical rank
+  const bm25ChannelIds = eligibleSignals
+    .filter((s) => s.bm25Score > 0)
+    .sort((a, b) => b.bm25Score - a.bm25Score)
+    .map((s) => s.offer.external_id);
+
+  // Channel C: Character 3-gram cosine similarity rank
+  const trigramChannelIds = eligibleSignals
+    .filter((s) => s.trigramScore >= 0.18)
+    .sort((a, b) => b.trigramScore - a.trigramScore)
+    .map((s) => s.offer.external_id);
+
+  const rrfScores = fuseRanksWithRrf(
+    [
+      { ids: conceptChannelIds, weight: 2.4 },
+      { ids: bm25ChannelIds, weight: 1.6 },
+      { ids: trigramChannelIds, weight: 0.9 },
+    ],
+    60
+  );
+
+  const maxRrf = Math.max(0.0001, ...Array.from(rrfScores.values()));
+
+  const scoredWithRaw = eligibleSignals.map((sig) => {
+    const rrfNorm = (rrfScores.get(sig.offer.external_id) ?? 0) / maxRrf;
+    const rawScore =
+      rrfNorm * 65 +
+      (sig.conceptRelation === "exact"
+        ? 18
+        : sig.conceptRelation === "compatible"
+          ? 12
+          : sig.lexicalCoverage * 18) +
+      sig.phraseBonus +
+      sig.packBonus;
+    const clampedScore = Math.max(1, Math.min(100, Math.round(rawScore)));
+
+    return {
+      rawScore,
+      option: {
+        offer: sig.offer,
+        relevance_score: clampedScore,
+        match_reason:
+          sig.reasons.length > 0
+            ? sig.reasons.slice(0, 3).join(" · ")
+            : "Hybrid BM25 match",
+        pack_size_label: formatPackSizeLabel(sig.offer),
+        unit_price_label: formatUnitPriceLabel(sig.offer),
+      } satisfies SearchCandidateOption,
+    };
   });
+
+  // Sort by unclamped fused relevance score, then lowest comparable unit price
+  scoredWithRaw.sort((a, b) => {
+    if (Math.abs(b.rawScore - a.rawScore) >= 3) {
+      return b.rawScore - a.rawScore;
+    }
+    const unitA =
+      a.option.offer.normalized_unit_price_ron ??
+      a.option.offer.effective_price_ron;
+    const unitB =
+      b.option.offer.normalized_unit_price_ron ??
+      b.option.offer.effective_price_ron;
+    if (unitA !== unitB) return unitA - unitB;
+    return (
+      a.option.offer.effective_price_ron - b.option.offer.effective_price_ron
+    );
+  });
+
+  const scored: SearchCandidateOption[] = scoredWithRaw.map((s) => s.option);
 
   const topCandidates = scored.slice(0, maxResults);
 
@@ -545,7 +839,10 @@ export function searchCandidatesForItem(
       isAmbiguousMatch = true;
       const previewList = closeContenders
         .slice(0, 3)
-        .map((c) => `${c.offer.raw_title} (${c.offer.effective_price_ron.toFixed(2)} RON)`)
+        .map(
+          (c) =>
+            `${c.offer.raw_title} (${c.offer.effective_price_ron.toFixed(2)} RON)`
+        )
         .join(" / ");
       ambiguityHint = `Multiple matching products found (${distinctVariants.size} variants) — pick the exact one you want: ${previewList}`;
     }
@@ -562,9 +859,9 @@ export function searchCandidatesForItem(
 }
 
 /**
- * Searches matching equivalent products independently inside EACH retailer so
- * a high-SKU retailer (e.g. Carrefour) can never crowd out equivalents in Lidl,
- * Kaufland, or Profi.
+ * Searches matching equivalent products independently inside EACH retailer using
+ * a shared BM25 + RRF index so a high-SKU retailer (e.g. Carrefour) can never
+ * crowd out equivalents in Lidl or Kaufland.
  */
 export function searchEquivalentsPerRetailer(
   item: ParsedListItem,
@@ -578,6 +875,7 @@ export function searchEquivalentsPerRetailer(
   const perRetailerLimit = options.perRetailerLimit ?? 6;
   const maxResults = options.maxResults ?? 20;
   const idfMap = options.idfMap ?? buildCatalogIdf(eligibleOffers);
+  const bm25Index = options.bm25Index ?? new Bm25CatalogIndex(eligibleOffers);
 
   const byRetailer = new Map<string, RawOffer[]>();
   for (const offer of eligibleOffers) {
@@ -591,6 +889,7 @@ export function searchEquivalentsPerRetailer(
     const sub = searchCandidatesForItem(item, retailerOffers, {
       ...options,
       idfMap,
+      bm25Index,
       maxResults: perRetailerLimit,
     });
     pooled.push(...sub.candidates);
@@ -601,8 +900,10 @@ export function searchEquivalentsPerRetailer(
     if (Math.abs(b.relevance_score - a.relevance_score) >= 5) {
       return b.relevance_score - a.relevance_score;
     }
-    const unitA = a.offer.normalized_unit_price_ron ?? a.offer.effective_price_ron;
-    const unitB = b.offer.normalized_unit_price_ron ?? b.offer.effective_price_ron;
+    const unitA =
+      a.offer.normalized_unit_price_ron ?? a.offer.effective_price_ron;
+    const unitB =
+      b.offer.normalized_unit_price_ron ?? b.offer.effective_price_ron;
     if (unitA !== unitB) return unitA - unitB;
     return a.offer.effective_price_ron - b.offer.effective_price_ron;
   });

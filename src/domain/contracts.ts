@@ -19,6 +19,26 @@ export type MeasurementUnit = z.infer<typeof MeasurementUnitSchema>;
 export const NormalizedUnitSchema = z.enum(["kg", "l", "buc"]);
 export type NormalizedUnit = z.infer<typeof NormalizedUnitSchema>;
 
+export const UnitDimensionSchema = z.enum(["mass", "volume", "count"]);
+export type UnitDimension = z.infer<typeof UnitDimensionSchema>;
+
+export const ProcessingStateSchema = z.enum([
+  "fresh_raw",
+  "frozen",
+  "cooked_deli",
+  "canned",
+  "dried",
+  "dairy_liquid",
+  "dairy_cultured",
+  "dairy_solid",
+  "bakery",
+  "pantry",
+  "beverage",
+  "personal_care",
+  "household",
+]);
+export type ProcessingState = z.infer<typeof ProcessingStateSchema>;
+
 export const PricingModeSchema = z.enum(["fixed_pack", "per_kg_variable"]);
 export type PricingMode = z.infer<typeof PricingModeSchema>;
 
@@ -47,6 +67,8 @@ export const RawOfferSchema = z
     raw_brand: z.string().min(1).nullable().default(null),
     category_hint: z.string().min(1).nullable().default(null),
     canonical_product_slug: z.string().min(1).nullable().default(null),
+    concept_id: z.string().min(1).nullable().optional(),
+    processing_state: ProcessingStateSchema.nullable().optional(),
     pricing_mode: PricingModeSchema,
     pack_size_value: z.number().positive().finite(),
     pack_size_unit: MeasurementUnitSchema,
@@ -181,6 +203,8 @@ export const ParsedListItemSchema = z
     unit: MeasurementUnitSchema,
     quantity_explicit: z.boolean().default(true),
     canonical_category: z.string().min(1).nullable().default(null),
+    concept_id: z.string().min(1).nullable().optional(),
+    processing_state: ProcessingStateSchema.nullable().optional(),
     brand_preference: z.string().min(1).nullable().default(null),
     cut_or_variant: z.string().min(1).nullable().default(null),
     allow_store_brand_equivalent: z.boolean().default(true),
@@ -320,6 +344,21 @@ export const ItemStoreComparisonSchema = z.object({
 });
 export type ItemStoreComparison = z.infer<typeof ItemStoreComparisonSchema>;
 
+export const TripRecommendationSchema = z.object({
+  recommended_mode: z.enum(["single", "two", "three"]),
+  retailer_slugs: z.array(RetailerSlugSchema),
+  retailer_names: z.array(z.string().min(1)),
+  total_ron: NonNegativeMoneySchema,
+  savings_vs_single_ron: NonNegativeMoneySchema,
+  min_savings_per_extra_stop_ron: NonNegativeMoneySchema,
+  effective_threshold_per_extra_stop_ron: NonNegativeMoneySchema,
+  total_distance_km: z.number().min(0).finite().nullable().default(null),
+  same_retail_park: z.boolean().default(false),
+  retail_park_label: z.string().min(1).nullable().default(null),
+  reason: z.string().min(1),
+});
+export type TripRecommendation = z.infer<typeof TripRecommendationSchema>;
+
 export const BasketOptimizationResultSchema = z.object({
   location: LocationScopeSchema,
   currency: z.literal("RON"),
@@ -331,6 +370,7 @@ export const BasketOptimizationResultSchema = z.object({
   best_three_store_basket: SplitBasketOptionSchema.nullable().default(null),
   best_split_basket: SplitBasketOptionSchema.nullable(),
   item_store_comparisons: z.array(ItemStoreComparisonSchema).default([]),
+  trip_recommendation: TripRecommendationSchema.nullable().optional(),
   savings_delta_ron: NonNegativeMoneySchema,
   savings_percent: z.number().min(0).max(100),
   unmatched_item_ids: z.array(z.string().min(1)),

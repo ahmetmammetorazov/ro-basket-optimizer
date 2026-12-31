@@ -28,6 +28,7 @@ import {
   roundRon,
   sumRon,
 } from "./pricing";
+import { recommendBestTrip } from "./tripRouting";
 
 export interface OptimizeBasketInput {
   items: ParsedListItem[];
@@ -44,6 +45,8 @@ export interface OptimizeBasketInput {
   selectedOfferIds?: Record<string, string>;
   /** Optional pre-ranked offers from Smart/AI search (`itemId -> RawOffer[]`). */
   searchRankedOffersByItemId?: Map<string, RawOffer[]>;
+  /** Minimum extra RON saved required to justify adding an extra store stop (capped at 1 RON inside walking retail parks). */
+  minSavingsPerExtraStopRon?: number;
   staleAfterHours?: number;
   expiringSoonHours?: number;
   lowConfidenceThreshold?: number;
@@ -621,6 +624,14 @@ export function optimizeBasket(
     }
   }
 
+  const tripRecommendation = recommendBestTrip({
+    bestSingleStore,
+    bestTwoStoreBasket,
+    bestThreeStoreBasket,
+    stores: input.stores,
+    minSavingsPerExtraStopRon: input.minSavingsPerExtraStopRon,
+  });
+
   return BasketOptimizationResultSchema.parse({
     location,
     currency: "RON",
@@ -631,6 +642,7 @@ export function optimizeBasket(
     best_two_store_basket: bestTwoStoreBasket,
     best_three_store_basket: bestThreeStoreBasket,
     best_split_basket: bestSplitBasket,
+    trip_recommendation: tripRecommendation,
     item_store_comparisons: itemStoreComparisons,
     savings_delta_ron: savingsDeltaRon,
     savings_percent: savingsPercent,

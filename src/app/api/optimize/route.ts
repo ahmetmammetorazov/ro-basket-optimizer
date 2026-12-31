@@ -10,6 +10,7 @@ import { resolvePloiestiOffersForMode } from "@/services/ingestion";
 import { isOfferEligible, optimizeBasket } from "@/services/optimizer";
 import { parseGroceryList } from "@/services/parser";
 import {
+  Bm25CatalogIndex,
   buildCatalogIdf,
   rerankSearchResultsWithGemini,
   searchEquivalentsPerRetailer,
@@ -24,6 +25,7 @@ const OptimizeRequestSchema = z
     ignoreBrands: z.boolean().default(true),
     requireExplicitQuantity: z.boolean().default(true),
     useAiSearch: z.boolean().default(true),
+    minSavingsPerExtraStopRon: z.number().min(0).max(200).default(3),
     selectedOfferIds: z.record(z.string(), z.string()).optional(),
     asOf: z.string().datetime({ offset: true }).optional(),
   })
@@ -48,6 +50,28 @@ function suggestQuantityExamples(item: ParsedListItem): string[] {
     return [`10 buc ${q}`, `1 buc ${q}`, `1 pack ${q}`];
   }
   return [`1 kg ${q}`, `500 g ${q}`, `1 L ${q}`, `1 buc ${q}`];
+}
+
+let cachedSearchIndexes: {
+  signature: string;
+  idfMap: Map<string, number>;
+  bm25Index: Bm25CatalogIndex;
+} | null = null;
+
+function getOrBuildSearchIndexes(eligibleOffers: RawOffer[]): {
+  idfMap: Map<string, number>;
+  bm25Index: Bm25CatalogIndex;
+} {
+  const first = eligibleOffers[0];
+  const last = eligibleOffers[eligibleOffers.length - 1];
+  const signature = `${eligibleOffers.length}|${first?.external_id ?? ""}|${first?.provenance.fetched_at ?? ""}|${last?.external_id ?? ""}|${last?.provenance.fetched_at ?? ""}`;
+  if (cachedSearchIndexes && cachedSearchIndexes.signature === signature) {
+    return cachedSearchIndexes;
+  }
+  const idfMap = buildCatalogIdf(eligibleOffers);
+  const bm25Index = new Bm25CatalogIndex(eligibleOffers);
+  cachedSearchIndexes = { signature, idfMap, bm25Index };
+  return cachedSearchIndexes;
 }
 
 export async function POST(request: Request) {
@@ -79,6 +103,7 @@ export async function POST(request: Request) {
     ignoreBrands,
     requireExplicitQuantity,
     useAiSearch,
+    minSavingsPerExtraStopRon,
     selectedOfferIds,
     asOf,
   } = parsedRequest.data;
@@ -126,7 +151,7 @@ export async function POST(request: Request) {
   const eligibleOffers = resolved.offers.filter((offer) =>
     isOfferEligible(offer, DEFAULT_LOCATION_SCOPE, now)
   );
-  const idfMap = buildCatalogIdf(eligibleOffers);
+  const { idfMap, bm25Index } = getOrBuildSearchIndexes(eligibleOffers);
 
   let searchMap = new Map<string, ItemSearchResult>();
   for (const item of parsedItems) {
@@ -135,6 +160,7 @@ export async function POST(request: Request) {
       searchEquivalentsPerRetailer(item, eligibleOffers, {
         canonicalProducts,
         idfMap,
+        bm25Index,
         maxResults: 20,
         perRetailerLimit: 6,
         ignoreBrands,
@@ -209,6 +235,7 @@ export async function POST(request: Request) {
     dataSourceMode: resolved.dataSourceMode,
     includeLoyaltyPromos,
     ignoreBrands,
+    minSavingsPerExtraStopRon,
     selectedOfferIds,
     searchRankedOffersByItemId,
     now,

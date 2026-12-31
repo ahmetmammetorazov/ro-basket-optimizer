@@ -447,6 +447,7 @@ describe("PdfFallbackAdapter — 4–6 page chunking & year-boundary catalog dat
       validFrom: undefined,
       validTo: undefined,
       syncLocalCatalog: false,
+      forceReplace: false,
     });
   });
 });

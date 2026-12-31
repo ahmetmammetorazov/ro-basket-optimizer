@@ -96,11 +96,14 @@ export function parsePackSize(rawInput: string | null | undefined): ParsedPackSi
     };
   }
 
-  const lower = normalizeForMatching(raw);
+  // Strip egg caliber gram ranges like "(53-63G)" and nutrition claims like "0 g zahar" / "0g"
+  const lower = normalizeForMatching(raw)
+    .replace(/\(\s*\d{2}\s*[-–]\s*\d{2}\s*g\s*\)/gi, " ")
+    .replace(/\b0(?:[.,]0+)?\s*(?:kg|g|gr|l|lt|ml|buc)\b/gi, " ");
 
-  // 1. Bundle multiplier with addition: "(5+1) x 0,5 l" or "5+1 x 500 ml"
+  // 1. Bundle multiplier with addition: "(5+1) x 0,5 l" or "5+1 * 500 ml"
   const bonusMulti = lower.match(
-    /\(?\s*(\d+)\s*\+\s*(\d+)\s*\)?\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(kg|g|gr|l|lt|ml|buc|pcs)\b/i
+    /\(?\s*(\d+)\s*\+\s*(\d+)\s*\)?\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*(kg|g|gr|l|lt|ml|buc|pcs)\b/i
   );
   if (bonusMulti) {
     const multiplier =
@@ -109,14 +112,37 @@ export function parsePackSize(rawInput: string | null | undefined): ParsedPackSi
     return buildPackFromUnit(raw, multiplier, itemSize, bonusMulti[4]!, false);
   }
 
-  // 2. Standard multipack: "2 x 2 L", "6x330ml", "4 x 125 g"
+  // 2. Standard multipack: "2 x 2 L", "6x330ml", "6*0,33 l", "4 x 125 g"
   const simpleMulti = lower.match(
-    /(\d+)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(kg|g|gr|l|lt|ml|buc|pcs)\b/i
+    /(\d+)\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*(kg|g|gr|l|lt|ml|buc|pcs)\b/i
   );
   if (simpleMulti) {
     const multiplier = Number.parseInt(simpleMulti[1]!, 10);
     const itemSize = parseRomanianNumber(simpleMulti[2]!) ?? 1;
     return buildPackFromUnit(raw, multiplier, itemSize, simpleMulti[3]!, false);
+  }
+
+  // 2b. Romanian egg / tray count shorthand: "Oua L*10", "Oua M*20", "Oua X10", "Caserola 15 Oua", "30 Oua", "Cofraj 30Buc"
+  const isEggText = /\b(oua|egg|eggs|cofraj|caserola)\b/i.test(lower);
+  if (isEggText) {
+    const eggCountExplicit = lower.match(
+      /(\d{1,3})\s*(?:bucati|buc|oua|eggs?)\b/i
+    );
+    if (eggCountExplicit) {
+      const count = Number.parseInt(eggCountExplicit[1]!, 10);
+      if (count >= 2 && count <= 120) {
+        return buildPackFromUnit(raw, 1, count, "buc", false);
+      }
+    }
+    const eggStarOrX = lower.match(
+      /(?:\b(?:oua|m|l|xl|s|m\/l)\s*[x×*]|\s[x×*])\s*(\d{1,2})\b/i
+    );
+    if (eggStarOrX) {
+      const count = Number.parseInt(eggStarOrX[1]!, 10);
+      if (count >= 2 && count <= 60) {
+        return buildPackFromUnit(raw, 1, count, "buc", false);
+      }
+    }
   }
 
   // 3. Explicit per-100g / per-100ml pricing basis ("per 100 g", "/ 100 g", "100g")
@@ -165,10 +191,10 @@ export function parsePackSize(rawInput: string | null | undefined): ParsedPackSi
     };
   }
 
-  // 5. Standard single size: "500 g", "1,5 l", "330 ml", "10 buc", "set 3 buc"
+  // 5. Standard single size: "500 g", "1,5 l", "330 ml", "10 buc", "30Buc", "10Buc", "set 3 buc"
   const isSet = /\bset\b/i.test(lower);
   const single = lower.match(
-    /(\d+(?:[.,]\d+)?)\s*(kg|kilograme?|g|gr|grame?|l|lt|litri?|ml|buc|bucati|pcs|pack|pachet|set)\b/i
+    /(\d+(?:[.,]\d+)?)\s*(kg|kilograme?|g|gr|grame?|l|lt|litri?|ml|bucati|buc|pcs|pack|pachet|role|rola|capsule|tablete|set)\b/i
   );
   if (single) {
     const size = parseRomanianNumber(single[1]!) ?? 1;
@@ -203,6 +229,22 @@ function buildPackFromUnit(
   unitTokenRaw: string,
   isSet: boolean
 ): ParsedPackSize {
+  if (
+    !Number.isFinite(multiplier) ||
+    !Number.isFinite(itemSize) ||
+    multiplier <= 0 ||
+    itemSize <= 0
+  ) {
+    return {
+      raw,
+      multiplier: 1,
+      itemSize: 1,
+      totalBaseQuantity: 1,
+      baseUnit: "piece",
+      unitBasis: "piece",
+    };
+  }
+
   const unitToken = unitTokenRaw.toLowerCase();
 
   if (unitToken === "kg" || unitToken.startsWith("kilo")) {
@@ -636,8 +678,27 @@ export function normalizeOfferCandidate(
   const activePrice = parseRomanianNumber(input.active_price_ron);
   const regularPrice = parseRomanianNumber(input.regular_price_ron);
 
-  const packSource = (input.pack_size_raw ?? "").trim();
-  const parsedPack = parsePackSize(packSource || input.product_name);
+  let packSource = (input.pack_size_raw ?? "").trim();
+  const isGenericPack =
+    !packSource || /^(?:1\s*)?(?:buc|bucata|piece|pc|unit)$/i.test(packSource);
+  let parsedPack = parsePackSize(packSource || input.product_name);
+  if (isGenericPack && input.product_name) {
+    const fromTitle = parsePackSize(input.product_name);
+    const titleIsRicher =
+      fromTitle.baseUnit === "kg" ||
+      fromTitle.baseUnit === "l" ||
+      (fromTitle.baseUnit === "piece" &&
+        (fromTitle.totalBaseQuantity ?? 1) > 1);
+    if (titleIsRicher) {
+      parsedPack = fromTitle;
+      packSource =
+        fromTitle.baseUnit === "piece"
+          ? `${fromTitle.totalBaseQuantity} buc`
+          : fromTitle.baseUnit === "kg"
+            ? `${fromTitle.totalBaseQuantity} kg`
+            : `${fromTitle.totalBaseQuantity} l`;
+    }
+  }
   const unitBasis: UnitBasis = input.unit_basis ?? parsedPack.unitBasis;
 
   const computedUnit =

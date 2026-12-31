@@ -16,6 +16,11 @@ import type {
   ScraperRunContext,
 } from "../types";
 import { PdfFallbackAdapter } from "./pdfFallback";
+import {
+  CARREFOUR_PLOIESTI_VALUE_CENTRE_WOLT_SLUG,
+  fetchWoltVenueCatalogDetailed,
+} from "./woltCatalog";
+import { loadSyncCacheSync, saveSyncCache } from "../smartCache";
 
 export const CARREFOUR_OFFERS_URL =
   "https://carrefour.ro/promotii-crf/oferte-speciale";
@@ -31,52 +36,76 @@ export const CARREFOUR_BRINGO_CATEGORY_URLS: ReadonlyArray<{
 }> = [
   {
     category: "Oferte catalog Carrefour",
-    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/oferte-catalog-6?limit=80",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/oferte-catalog-6?limit=100",
   },
   {
     category: "Act for Good",
-    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/act-for-good-5?limit=60",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/act-for-good-5?limit=80",
     loyaltyTier: "carrefour_app",
   },
   {
+    category: "Marcă proprie Carrefour",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/marca-proprie-carrefour-18?limit=100",
+  },
+  {
     category: "Măcelărie și pește",
-    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/macelarie-si-peste-41?limit=80",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/macelarie-si-peste-41?limit=100",
   },
   {
     category: "Lactate, brânzeturi și ouă",
-    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/lactate-branzeturi-oua-3?limit=80",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/lactate-branzeturi-oua-3?limit=100",
   },
   {
     category: "Legume și fructe",
-    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/legume-si-fructe-31?limit=60",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/legume-si-fructe-31?limit=100",
   },
   {
     category: "Mezeluri",
-    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/mezeluri-110?limit=60",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/mezeluri-110?limit=80",
   },
   {
     category: "Produse congelate",
-    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/produse-congelate-82?limit=60",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/produse-congelate-82?limit=80",
   },
   {
     category: "Băcănie",
-    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/bacanie-169?limit=80",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/bacanie-169?limit=100",
+  },
+  {
+    category: "Sucuri carbogazoase",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/sucuri-carbogazoase-51?limit=100",
+  },
+  {
+    category: "Sucuri necarbogazoase",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/sucuri-necarbogazoase-50?limit=80",
+  },
+  {
+    category: "Apă minerală și plată",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/apa-98?limit=100",
+  },
+  {
+    category: "Bere",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/bere-285?limit=80",
   },
   {
     category: "Dulciuri și snacks",
-    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/dulciuri-si-snacks-49?limit=60",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/dulciuri-si-snacks-49?limit=80",
   },
   {
     category: "Brutărie și patiserie",
-    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/brutarie-patiserie-si-cofetarie-3?limit=40",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/brutarie-patiserie-si-cofetarie-3?limit=60",
+  },
+  {
+    category: "Bio, vegetale și dietetice",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/bio-vegetale-si-dietetice-4?limit=60",
   },
   {
     category: "Curățenie și întreținere",
-    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/curatenie-si-intretinere-41?limit=60",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/curatenie-si-intretinere-41?limit=80",
   },
   {
     category: "Cosmetice & îngrijire personală",
-    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/cosmetice-52?limit=60",
+    url: "https://www.bringo.ro/ro/stores/carrefour_hipermarket/cosmetice-52?limit=80",
   },
 ];
 
@@ -244,6 +273,9 @@ export interface CarrefourAdapterOptions {
   enablePlaywrightFallback?: boolean;
   /** Also scrape Carrefour's official Bringo Hipermarket storefront (default: true). */
   includeBringoHypermarket?: boolean;
+  /** Also ingest full paginated Carrefour Ploiești Value Centre (Democrației) catalog via Wolt (default: true). */
+  includeWoltCatalog?: boolean;
+  woltVenueSlug?: string;
   groceryOnly?: boolean;
   pdfFallback?: PdfFallbackAdapter;
 }
@@ -258,6 +290,7 @@ export interface CarrefourPagePayload {
 
 export interface CarrefourRawPayload {
   pages: CarrefourPagePayload[];
+  woltOffers?: RawOfferCandidateInput[];
 }
 
 function resolveRealProductImage(
@@ -807,6 +840,8 @@ export class CarrefourWebAdapter implements RetailerScraperAdapter {
   private readonly fetchImpl: typeof fetch;
   private readonly enablePlaywrightFallback: boolean;
   private readonly includeBringoHypermarket: boolean;
+  private readonly includeWoltCatalog: boolean;
+  private readonly woltVenueSlug: string;
   private readonly groceryOnly: boolean;
   private readonly pdfFallback: PdfFallbackAdapter;
   private readonly rateLimiter = new PoliteRateLimiter(450, 300);
@@ -824,6 +859,12 @@ export class CarrefourWebAdapter implements RetailerScraperAdapter {
     this.enablePlaywrightFallback = options.enablePlaywrightFallback ?? true;
     this.includeBringoHypermarket =
       options.includeBringoHypermarket ?? !options.offersUrl;
+    this.includeWoltCatalog =
+      options.includeWoltCatalog ?? !options.offersUrl;
+    this.woltVenueSlug =
+      options.woltVenueSlug ??
+      process.env.CARREFOUR_WOLT_VENUE_SLUG?.trim() ??
+      CARREFOUR_PLOIESTI_VALUE_CENTRE_WOLT_SLUG;
     this.groceryOnly = options.groceryOnly ?? true;
     this.pdfFallback =
       options.pdfFallback ?? new PdfFallbackAdapter({ retailer: "carrefour" });
@@ -835,14 +876,49 @@ export class CarrefourWebAdapter implements RetailerScraperAdapter {
     }
 
     const now = context.now ?? new Date();
+    const syncMode = context.syncMode ?? "full";
     const warnings: string[] = [];
     const pages: CarrefourPagePayload[] = [];
+    let woltOffers: RawOfferCandidateInput[] = [];
     let anyBlocked = false;
 
-    // Stage 1: Official Carrefour Hipermarket storefront via Bringo (high-reliability,
-    // mirrors in-store hypermarket prices including fresh meat, dairy, eggs, frozen veg, personal care)
+    // Stage 0: Full paginated Carrefour Ploiești Value Centre (1 Piața 1 Decembrie 1918) via Wolt
+    if (this.includeWoltCatalog) {
+      const syncCache = loadSyncCacheSync();
+      const woltRes = await fetchWoltVenueCatalogDetailed({
+        venueSlug: this.woltVenueSlug,
+        retailer: "carrefour",
+        storeLocation: context.storeLocation,
+        scrapedAt: now.toISOString(),
+        now,
+        syncMode,
+        syncCache,
+        groceryOnly: this.groceryOnly,
+        fetchImpl: this.fetchImpl,
+        warnings,
+      });
+      woltOffers = woltRes.offers;
+      if (woltRes.fetchedCategories > 0) {
+        await saveSyncCache(syncCache, process.cwd(), now);
+      }
+      if (woltRes.skippedCachedCategories > 0) {
+        warnings.push(
+          `Smart delta cache skipped ${woltRes.skippedCachedCategories} fresh Carrefour aisles (refreshed ${woltRes.fetchedCategories} volatile/expired aisles, ${woltRes.pagesFetched} pages).`
+        );
+      }
+    }
+
+    // Stage 1: Official Carrefour Hipermarket storefront via Bringo (captures Act for Good & catalog promos;
+    // in delta mode only fetches fast-changing promo & private-label sections)
     if (this.includeBringoHypermarket) {
-      for (const target of CARREFOUR_BRINGO_CATEGORY_URLS) {
+      const bringoTargets =
+        syncMode === "delta"
+          ? CARREFOUR_BRINGO_CATEGORY_URLS.filter((t) =>
+              /oferte|act for good|marcă proprie/i.test(t.category)
+            )
+          : CARREFOUR_BRINGO_CATEGORY_URLS;
+
+      for (const target of bringoTargets) {
         await this.rateLimiter.waitForSlot(target.url);
         try {
           const response = await fetchWithBackoff(
@@ -887,24 +963,28 @@ export class CarrefourWebAdapter implements RetailerScraperAdapter {
       }
     }
 
-    // Stage 2: Enrich from carrefour.ro (with fast circuit-breaker if carrefour.ro is in maintenance 502)
+    // Stage 2: Enrich from carrefour.ro (skip when Wolt + Bringo already delivered rich catalog in delta mode)
+    const shouldProbeCarrefourRo =
+      syncMode === "full" && woltOffers.length < 2000;
     const targetsToFetch: Array<{ category: string | null; url: string }> = [];
-    for (const target of this.targets) {
-      const pageCount = Math.max(1, target.pages ?? 1);
-      for (let p = 1; p <= pageCount; p += 1) {
-        const pagedUrl =
-          p === 1
-            ? target.url
-            : `${target.url}${target.url.includes("?") ? "&" : "?"}p=${p}`;
-        targetsToFetch.push({ category: target.category, url: pagedUrl });
+    if (shouldProbeCarrefourRo || !this.includeWoltCatalog) {
+      for (const target of this.targets) {
+        const pageCount = Math.max(1, target.pages ?? 1);
+        for (let p = 1; p <= pageCount; p += 1) {
+          const pagedUrl =
+            p === 1
+              ? target.url
+              : `${target.url}${target.url.includes("?") ? "&" : "?"}p=${p}`;
+          targetsToFetch.push({ category: target.category, url: pagedUrl });
+        }
       }
-    }
-    if (context.searchQueries && context.searchQueries.length > 0) {
-      for (const query of context.searchQueries) {
-        targetsToFetch.push({
-          category: `Căutare: ${query}`,
-          url: `https://carrefour.ro/catalogsearch/result/?q=${encodeURIComponent(query)}`,
-        });
+      if (context.searchQueries && context.searchQueries.length > 0) {
+        for (const query of context.searchQueries) {
+          targetsToFetch.push({
+            category: `Căutare: ${query}`,
+            url: `https://carrefour.ro/catalogsearch/result/?q=${encodeURIComponent(query)}`,
+          });
+        }
       }
     }
 
@@ -968,8 +1048,8 @@ export class CarrefourWebAdapter implements RetailerScraperAdapter {
       }
     }
 
-    // Only invoke Playwright fallback if ALL static HTTP sources yielded zero usable pages
-    if (pages.length === 0 && this.enablePlaywrightFallback) {
+    // Only invoke Playwright fallback if ALL static HTTP/API sources yielded zero usable data
+    if (pages.length === 0 && woltOffers.length === 0 && this.enablePlaywrightFallback) {
       const primaryUrl = this.targets[0]?.url ?? CARREFOUR_OFFERS_URL;
       const { chromium } = await import("playwright");
       const browser = await chromium.launch({
@@ -1016,11 +1096,15 @@ export class CarrefourWebAdapter implements RetailerScraperAdapter {
       storeLocation: context.storeLocation,
       sourceType: "web_api",
       sourceUrl:
-        pages[0]?.pageUrl ?? this.targets[0]?.url ?? CARREFOUR_OFFERS_URL,
+        pages[0]?.pageUrl ??
+        (woltOffers.length > 0
+          ? `https://wolt.com/ro/rou/ploiesti/venue/${this.woltVenueSlug}`
+          : this.targets[0]?.url ?? CARREFOUR_OFFERS_URL),
       scrapedAt: now.toISOString(),
-      payload: { pages } satisfies CarrefourRawPayload,
+      payload: { pages, woltOffers } satisfies CarrefourRawPayload,
       warnings,
-      blockedByBotProtection: anyBlocked && pages.length === 0,
+      blockedByBotProtection:
+        anyBlocked && pages.length === 0 && woltOffers.length === 0,
     };
   }
 
@@ -1076,6 +1160,20 @@ export class CarrefourWebAdapter implements RetailerScraperAdapter {
           seenNamePrice.add(namePriceSig);
           all.push(item);
         }
+      }
+    }
+
+    for (const item of payload.woltOffers ?? []) {
+      const normName = item.product_name
+        .toLowerCase()
+        .replace(/[^a-z0-9ăâîșț]+/gi, " ")
+        .trim();
+      const namePriceSig = `${normName}|${item.active_price_ron}`;
+      const sig = item.external_id ?? namePriceSig;
+      if (!seen.has(sig) && !seenNamePrice.has(namePriceSig)) {
+        seen.add(sig);
+        seenNamePrice.add(namePriceSig);
+        all.push(item);
       }
     }
 

@@ -74,20 +74,193 @@ export interface BrandLexiconEntry {
 }
 
 export const BRAND_LEXICON: BrandLexiconEntry[] = [
-  { canonicalName: "Lay's", aliases: ["lay's", "lays"] },
+  // Soft drinks, water & beverages
+  { canonicalName: "Coca-Cola", aliases: ["coca-cola", "coca cola", "cocacola", "coke"] },
+  { canonicalName: "Pepsi", aliases: ["pepsi"] },
+  { canonicalName: "Fanta", aliases: ["fanta"] },
+  { canonicalName: "Sprite", aliases: ["sprite"] },
+  { canonicalName: "Schweppes", aliases: ["schweppes"] },
+  { canonicalName: "Mirinda", aliases: ["mirinda"] },
+  { canonicalName: "7Up", aliases: ["7up", "7-up", "7 up"] },
+  { canonicalName: "Kinley", aliases: ["kinley"] },
+  { canonicalName: "Tymbark", aliases: ["tymbark"] },
+  { canonicalName: "Prigat", aliases: ["prigat"] },
+  { canonicalName: "Santal", aliases: ["santal"] },
+  { canonicalName: "Cappy", aliases: ["cappy"] },
+  { canonicalName: "Lipton", aliases: ["lipton"] },
+  { canonicalName: "Fuze Tea", aliases: ["fuze tea", "fuzetea"] },
+  { canonicalName: "Borsec", aliases: ["borsec"] },
+  { canonicalName: "Dorna", aliases: ["dorna"] },
+  { canonicalName: "Bucovina", aliases: ["bucovina"] },
+  { canonicalName: "Aqua Carpatica", aliases: ["aqua carpatica"] },
+  { canonicalName: "Izvorul Minunilor", aliases: ["izvorul minunilor"] },
+  { canonicalName: "Zizin", aliases: ["zizin"] },
+  { canonicalName: "Ursus", aliases: ["ursus"] },
+  { canonicalName: "Timisoreana", aliases: ["timisoreana"] },
+  { canonicalName: "Heineken", aliases: ["heineken"] },
+  { canonicalName: "Stella Artois", aliases: ["stella artois"] },
+  { canonicalName: "Peroni", aliases: ["peroni"] },
+  { canonicalName: "Ciuc", aliases: ["ciuc"] },
+  { canonicalName: "Tuborg", aliases: ["tuborg"] },
+  { canonicalName: "Beck's", aliases: ["beck's", "becks"] },
+  { canonicalName: "Kozel", aliases: ["kozel"] },
+  { canonicalName: "Staropramen", aliases: ["staropramen"] },
+  { canonicalName: "Carlsberg", aliases: ["carlsberg"] },
+  { canonicalName: "Birra Moretti", aliases: ["birra moretti", "moretti"] },
+  // Dairy & eggs
   { canonicalName: "Zuzu", aliases: ["zuzu"] },
   { canonicalName: "Napolact", aliases: ["napolact"] },
+  { canonicalName: "Albalact", aliases: ["albalact"] },
+  { canonicalName: "Olympus", aliases: ["olympus"] },
+  { canonicalName: "Danone", aliases: ["danone"] },
+  { canonicalName: "Activia", aliases: ["activia"] },
+  { canonicalName: "Muller", aliases: ["muller"] },
+  { canonicalName: "Hochland", aliases: ["hochland"] },
+  { canonicalName: "Delaco", aliases: ["delaco"] },
+  { canonicalName: "President", aliases: ["president"] },
+  { canonicalName: "Lurpak", aliases: ["lurpak"] },
+  { canonicalName: "Covalact", aliases: ["covalact"] },
+  { canonicalName: "LaDorna", aliases: ["ladorna", "la dorna"] },
+  { canonicalName: "Artesana", aliases: ["artesana"] },
+  { canonicalName: "Toneli", aliases: ["toneli"] },
+  { canonicalName: "Regalina", aliases: ["regalina"] },
+  { canonicalName: "Aviputna", aliases: ["aviputna"] },
+  // Meat & deli
+  { canonicalName: "Agricola", aliases: ["agricola"] },
+  { canonicalName: "Cocorico", aliases: ["cocorico"] },
+  { canonicalName: "Fragedo", aliases: ["fragedo"] },
+  { canonicalName: "Cris-Tim", aliases: ["cris-tim", "cris tim", "cristim"] },
+  { canonicalName: "Aldis", aliases: ["aldis"] },
+  { canonicalName: "Meda", aliases: ["meda"] },
+  { canonicalName: "Fox", aliases: ["fox"] },
+  { canonicalName: "Caroli", aliases: ["caroli"] },
+  // Pantry, bakery, frozen & sauces
   { canonicalName: "Vel Pitar", aliases: ["vel pitar"] },
   { canonicalName: "Tomi", aliases: ["tomi"] },
+  { canonicalName: "Heinz", aliases: ["heinz"] },
+  { canonicalName: "Hellmann's", aliases: ["hellmann's", "hellmanns"] },
   { canonicalName: "Sultan", aliases: ["sultan"] },
   { canonicalName: "Bonduelle", aliases: ["bonduelle"] },
   { canonicalName: "D'aucy", aliases: ["d'aucy", "daucy"] },
   { canonicalName: "Olympia", aliases: ["olympia"] },
+  { canonicalName: "Barilla", aliases: ["barilla"] },
+  { canonicalName: "Baneasa", aliases: ["baneasa"] },
+  { canonicalName: "Panzani", aliases: ["panzani"] },
+  { canonicalName: "Monte Banato", aliases: ["monte banato"] },
+  { canonicalName: "Edenia", aliases: ["edenia"] },
+  { canonicalName: "Unisol", aliases: ["unisol"] },
+  { canonicalName: "Floriol", aliases: ["floriol"] },
+  { canonicalName: "Bunica", aliases: ["bunica"] },
+  { canonicalName: "Margaritar", aliases: ["margaritar"] },
+  { canonicalName: "Coronita", aliases: ["coronita"] },
+  { canonicalName: "Knorr", aliases: ["knorr"] },
+  { canonicalName: "Maggi", aliases: ["maggi"] },
+  { canonicalName: "Dr. Oetker", aliases: ["dr. oetker", "dr oetker", "oetker"] },
+  // Snacks, coffee & chocolate
+  { canonicalName: "Lay's", aliases: ["lay's", "lays"] },
+  { canonicalName: "Pringles", aliases: ["pringles"] },
+  { canonicalName: "Chio", aliases: ["chio"] },
+  { canonicalName: "Doritos", aliases: ["doritos"] },
+  { canonicalName: "Milka", aliases: ["milka"] },
+  { canonicalName: "Kinder", aliases: ["kinder"] },
+  { canonicalName: "Nutella", aliases: ["nutella"] },
+  { canonicalName: "Oreo", aliases: ["oreo"] },
+  { canonicalName: "Ferrero", aliases: ["ferrero"] },
+  { canonicalName: "Raffaello", aliases: ["raffaello"] },
+  { canonicalName: "Lindt", aliases: ["lindt"] },
+  { canonicalName: "Heidi", aliases: ["heidi"] },
+  { canonicalName: "Poiana", aliases: ["poiana"] },
+  { canonicalName: "Jacobs", aliases: ["jacobs"] },
+  { canonicalName: "Lavazza", aliases: ["lavazza"] },
+  { canonicalName: "Nescafe", aliases: ["nescafe"] },
+  { canonicalName: "Tchibo", aliases: ["tchibo"] },
+  { canonicalName: "Doncafe", aliases: ["doncafe"] },
+  { canonicalName: "Illy", aliases: ["illy"] },
+  // Household & personal care
+  { canonicalName: "Ariel", aliases: ["ariel"] },
+  { canonicalName: "Persil", aliases: ["persil"] },
+  { canonicalName: "Dero", aliases: ["dero"] },
+  { canonicalName: "Perwoll", aliases: ["perwoll"] },
+  { canonicalName: "Lenor", aliases: ["lenor"] },
+  { canonicalName: "Coccolino", aliases: ["coccolino"] },
+  { canonicalName: "Silan", aliases: ["silan"] },
+  { canonicalName: "Fairy", aliases: ["fairy"] },
+  { canonicalName: "Finish", aliases: ["finish"] },
+  { canonicalName: "Somat", aliases: ["somat"] },
+  { canonicalName: "Zewa", aliases: ["zewa"] },
+  { canonicalName: "Nivea", aliases: ["nivea"] },
+  { canonicalName: "Dove", aliases: ["dove"] },
+  { canonicalName: "Colgate", aliases: ["colgate"] },
+  { canonicalName: "Sensodyne", aliases: ["sensodyne"] },
+  { canonicalName: "Head & Shoulders", aliases: ["head & shoulders", "head and shoulders"] },
+  { canonicalName: "Pantene", aliases: ["pantene"] },
+  { canonicalName: "Garnier", aliases: ["garnier"] },
+  { canonicalName: "Rexona", aliases: ["rexona"] },
+  { canonicalName: "Old Spice", aliases: ["old spice"] },
+  { canonicalName: "Pampers", aliases: ["pampers"] },
+  // Store brands
   { canonicalName: "Pilos", aliases: ["pilos"] },
-  { canonicalName: "K-Classic", aliases: ["k-classic", "k classic"] },
+  { canonicalName: "Milbona", aliases: ["milbona"] },
+  { canonicalName: "Pikok", aliases: ["pikok"] },
+  { canonicalName: "Freeway", aliases: ["freeway"] },
+  { canonicalName: "K-Classic", aliases: ["k-classic", "k classic", "klc"] },
+  { canonicalName: "Vreau din Romania", aliases: ["vreau din romania", "vdr"] },
   { canonicalName: "Carrefour Classic", aliases: ["carrefour classic"] },
-  { canonicalName: "Proxi", aliases: ["proxi"] },
+  { canonicalName: "Simpl", aliases: ["simpl"] },
 ];
+
+function normalizeForBrandCompare(value: string): string {
+  return value
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[ăâ]/g, "a")
+    .replace(/[î]/g, "i")
+    .replace(/[șş]/g, "s")
+    .replace(/[țţ]/g, "t")
+    .replace(/['’`]/g, "")
+    .replace(/[-–—_/.,]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function escapeBrandRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Checks whether an offer's brand/title matches a requested brand name
+ * (hyphen- and apostrophe-tolerant, alias-aware, whole-phrase bounded).
+ * Example: "Coca-Cola" matches "COCA COLA" and "Coca-Cola", never "Pepsi" or "Apă tonică".
+ */
+export function matchesBrandInText(
+  brandPreference: string,
+  candidateText: string
+): boolean {
+  const haystack = normalizeForBrandCompare(candidateText);
+  if (!haystack) return false;
+
+  const targetNorm = normalizeForBrandCompare(brandPreference);
+  const entry = BRAND_LEXICON.find(
+    (b) =>
+      normalizeForBrandCompare(b.canonicalName) === targetNorm ||
+      b.aliases.some((a) => normalizeForBrandCompare(a) === targetNorm)
+  );
+
+  const aliases = entry
+    ? [entry.canonicalName, ...entry.aliases]
+    : [brandPreference];
+
+  for (const alias of aliases) {
+    const normAlias = normalizeForBrandCompare(alias);
+    if (!normAlias) continue;
+    // Skip short non-brand shorthand like "coke" unless explicitly in haystack as whole word
+    const re = new RegExp(`(?:^|\\s)${escapeBrandRegExp(normAlias)}(?:$|\\s)`, "i");
+    if (re.test(haystack)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export interface ProductIntentRule {
   category: string;

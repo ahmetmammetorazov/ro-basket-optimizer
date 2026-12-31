@@ -289,7 +289,7 @@ describe("GeminiFlyerOcrIngestor + Canonical Matcher + Live/Hybrid Catalog Store
       const hybridAfter = resolvePloiestiOffersForMode("hybrid", tmpRoot);
       expect(hybridAfter.liveOfferCount).toBe(2);
       // Fixture count drops by 2 because Kaufland Zuzu milk & chicken breast are superseded by real flyer OCR offers
-      expect(hybridAfter.fixtureOfferCount).toBe(41);
+      expect(hybridAfter.fixtureOfferCount).toBe(31);
 
       const hashes = await loadProcessedFlyerHashes(tmpRoot);
       expect(hashes.has(batch.document.document_sha256)).toBe(true);

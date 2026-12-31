@@ -1,0 +1,90 @@
+name: Ploiești Value Centre Catalog Sync
+
+on:
+  schedule:
+    # Fast daily promo & volatile-aisle delta sync (~06:15–07:15 Europe/Bucharest, Tue/Wed/Fri/Sat/Sun)
+    - cron: "15 4 * * 0,2,3,5,6"
+    # Deep full-catalog refresh on Romanian weekly flyer drop days (Monday & Thursday)
+    - cron: "15 4 * * 1,4"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Sync mode (delta = fast promos/changes only; full = deep baseline refresh)"
+        required: true
+        default: "delta"
+        type: choice
+        options:
+          - delta
+          - full
+      retailer:
+        description: "Retailer to sync"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - kaufland
+          - carrefour
+          - lidl
+      force_replace:
+        description: "Bypass last-known-good anomaly guard"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  sync-catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium --with-deps
+
+      - name: Generate Prisma client
+        run: npm run db:generate
+
+      - name: Run smart scheduled catalog sync
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATA_SOURCE_MODE: live
+        run: |
+          MODE="${{ inputs.mode }}"
+          if [ -z "$MODE" ]; then
+            if [ "${{ github.event.schedule }}" = "15 4 * * 1,4" ]; then
+              MODE="full"
+            else
+              MODE="delta"
+            fi
+          fi
+          ARGS="--mode=$MODE --retailer=${{ inputs.retailer || 'all' }}"
+          if [ "${{ inputs.force_replace }}" = "true" ]; then
+            ARGS="$ARGS --force-replace"
+          fi
+          if [ -n "$DATABASE_URL" ]; then
+            ARGS="$ARGS --sync-db"
+          fi
+          npm run scrape:scheduled -- $ARGS
+
+      - name: Upload catalog health & sync reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ploiesti-catalog-sync-report
+          retention-days: 14
+          path: |
+            data/scrape-reports/scheduled-sync-latest.json
+            data/catalog/ro-ph-ploiesti/retailer-health.json
+            data/catalog/ro-ph-ploiesti/sync-cache.json

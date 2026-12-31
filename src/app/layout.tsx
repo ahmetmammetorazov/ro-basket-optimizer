@@ -5,7 +5,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Coș Optimizer — Ploiești (RO-PH)",
   description:
-    "Romanian grocery basket optimizer comparing Lidl, Kaufland, Carrefour, and Profi in Ploiești, Prahova County (RON).",
+    "Romanian grocery basket optimizer comparing Lidl, Kaufland, and Carrefour in Ploiești Value Centre, Prahova County (RON).",
   other: {
     google: "notranslate",
   },

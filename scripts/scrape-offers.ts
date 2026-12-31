@@ -31,6 +31,7 @@ export interface ParsedCliArgs {
   validFrom?: string;
   validTo?: string;
   syncLocalCatalog: boolean;
+  forceReplace: boolean;
 }
 
 export function parseScrapeCliArgs(argv: string[]): ParsedCliArgs {
@@ -43,12 +44,15 @@ export function parseScrapeCliArgs(argv: string[]): ParsedCliArgs {
   let validFrom: string | undefined;
   let validTo: string | undefined;
   let syncLocalCatalog = false;
+  let forceReplace = false;
 
   for (const arg of argv) {
     if (arg === "--dry-run") {
       dryRun = true;
     } else if (arg === "--sync-local-catalog") {
       syncLocalCatalog = true;
+    } else if (arg === "--force-replace") {
+      forceReplace = true;
     } else if (arg === "--include-flyer-pdf") {
       includeFlyerPdf = true;
     } else if (arg.startsWith("--retailer=")) {
@@ -98,6 +102,7 @@ export function parseScrapeCliArgs(argv: string[]): ParsedCliArgs {
     validFrom,
     validTo,
     syncLocalCatalog,
+    forceReplace,
   };
 }
 
@@ -227,10 +232,20 @@ async function main() {
     }
 
     if (args.syncLocalCatalog && validation.valid.length > 0) {
-      const local = await syncNormalizedOffersToLocalCatalog(validation.valid);
-      console.log(
-        `  [${retailer}] Local live catalog updated (${local.written} synced, ${local.totalLiveOffers} total).`
+      const local = await syncNormalizedOffersToLocalCatalog(
+        validation.valid,
+        process.cwd(),
+        { forceReplace: args.forceReplace, now: context.now }
       );
+      if (local.heldRetailers.length > 0) {
+        for (const held of local.heldRetailers) {
+          console.warn(`  [${retailer}] ANOMALY GUARD: ${held.reason}`);
+        }
+      } else {
+        console.log(
+          `  [${retailer}] Local live catalog updated (${local.written} synced, ${local.totalLiveOffers} total, +${local.ledgerAppended} price-ledger entries).`
+        );
+      }
     }
   }
 }

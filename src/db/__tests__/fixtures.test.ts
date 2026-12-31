@@ -5,7 +5,7 @@ import { loadPloiestiFixtureBundle } from "@/db/fixtures";
 describe("Ploiești (RO-PH) fixture dataset", () => {
   const { stores, canonicalProducts, offers } = loadPloiestiFixtureBundle();
 
-  it("contains 30–50 realistic RON offers across all 4 chains", () => {
+  it("contains 30–50 realistic RON offers across all 3 Ploiești Value Centre chains", () => {
     expect(offers.length).toBeGreaterThanOrEqual(30);
     expect(offers.length).toBeLessThanOrEqual(50);
 
@@ -15,15 +15,13 @@ describe("Ploiești (RO-PH) fixture dataset", () => {
     }
   });
 
-  it("scopes every store branch and offer strictly to Ploiești, Prahova (RO-PH)", () => {
-    expect(stores.length).toBe(5);
+  it("scopes every store branch and offer strictly to Ploiești Value Centre (RO-PH)", () => {
+    expect(stores.length).toBe(3);
 
     const storeIds = new Set(stores.map((s) => s.id));
     expect(storeIds.has("branch-lidl-ploiesti-value-centre")).toBe(true);
     expect(storeIds.has("branch-carrefour-ploiesti-value-centre")).toBe(true);
     expect(storeIds.has("branch-kaufland-ploiesti-value-centre")).toBe(true);
-    expect(storeIds.has("branch-profi-ploiesti-bucuresti-24-7")).toBe(true);
-    expect(storeIds.has("branch-profi-ploiesti-bucuresti-2")).toBe(true);
 
     for (const store of stores) {
       expect(store.city).toBe("Ploiești");
@@ -62,24 +60,23 @@ describe("Ploiești (RO-PH) fixture dataset", () => {
   });
 
   it("covers exact brand matches, store-brand equivalents, variable-weight meats, and promo/scope edge cases", () => {
-    // Exact brand match across all 4 chains (including 130g vs 140g pack variation)
+    // Exact brand match across all 3 chains
     const laysOffers = offers.filter(
       (o) => o.canonical_product_slug === "lays-paprika-140g"
     );
-    expect(new Set(laysOffers.map((o) => o.retailer_slug)).size).toBe(4);
-    expect(new Set(laysOffers.map((o) => o.pack_size_value)).size).toBeGreaterThanOrEqual(2);
+    expect(new Set(laysOffers.map((o) => o.retailer_slug)).size).toBe(3);
 
-    // Store-brand milk equivalents across all 4 chains
+    // Store-brand milk equivalents across all 3 chains
     const milkOffers = offers.filter(
       (o) => o.canonical_product_slug === "lapte-3-5-1l"
     );
-    expect(new Set(milkOffers.map((o) => o.retailer_slug)).size).toBe(4);
+    expect(new Set(milkOffers.map((o) => o.retailer_slug)).size).toBe(3);
 
     // Variable-weight meat cuts
     const variableWeightOffers = offers.filter(
       (o) => o.pricing_mode === "per_kg_variable"
     );
-    expect(variableWeightOffers.length).toBeGreaterThanOrEqual(8);
+    expect(variableWeightOffers.length).toBeGreaterThanOrEqual(6);
 
     // Promo diversity: loyalty_card, flyer_discount, multi_buy, weekend_special
     const promoTypes = new Set(offers.map((o) => o.provenance.promo_type));
@@ -93,14 +90,6 @@ describe("Ploiești (RO-PH) fixture dataset", () => {
     expect(scopes.has("branch_verified")).toBe(true);
     expect(scopes.has("ploiesti_city_flyer")).toBe(true);
     expect(scopes.has("chain_flyer_unverified_local")).toBe(true);
-
-    // Partial assortment edge case: Profi omits bulk beef thigh
-    const profiBeefThigh = offers.find(
-      (o) =>
-        o.retailer_slug === "profi" &&
-        o.canonical_product_slug === "carne-vita-pulpa-kg"
-    );
-    expect(profiBeefThigh).toBeUndefined();
   });
 
   it("has accurate normalized unit prices matching pack size and effective RON price", () => {

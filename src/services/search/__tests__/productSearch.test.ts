@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { RawOffer } from "@/domain";
 import { parseGroceryList } from "@/services/parser";
 import {
+  computeTrigramSimilarity,
   rerankSearchResultsWithGemini,
   searchCandidatesForItem,
+  searchEquivalentsPerRetailer,
+  stemGroceryToken,
 } from "@/services/search";
 
 function makeOffer(overrides: Partial<RawOffer> & { external_id: string; raw_title: string }): RawOffer {
@@ -178,5 +181,193 @@ describe("Smart Hybrid Product Search & AI Reranker", () => {
     expect(res.aiReranked).toBe(true);
     expect(res.candidates[0]?.offer.external_id).toBe("tomi-500");
     expect(res.ambiguityHint).toContain("500g");
+  });
+
+  it("enforces Hard Concept Firewall, Romanian stemming, trigram typo recovery, and per-retailer RRF fairness", () => {
+    expect(stemGroceryToken("cartofi")).toBe("cartof");
+    expect(stemGroceryToken("cartofiori")).toBe("cartof");
+    expect(stemGroceryToken("oua")).toBe("ou");
+    expect(computeTrigramSimilarity("mozarela", "mozzarella")).toBeGreaterThan(
+      0.4
+    );
+
+    const mixedCatalog: RawOffer[] = [
+      makeOffer({
+        external_id: "lidl-piept",
+        retailer_slug: "lidl",
+        raw_title: "Piept de pui dezosat",
+        pack_size_value: 1,
+        pack_size_unit: "kg",
+        effective_price_ron: 28.9,
+        normalized_unit_price_ron: 28.9,
+      }),
+      makeOffer({
+        external_id: "kl-crenvursti",
+        retailer_slug: "kaufland",
+        raw_title: "CRIS-TIM Crenvurști din piept de pui extra",
+        raw_brand: "CRIS-TIM",
+        pack_size_value: 100,
+        pack_size_unit: "g",
+        effective_price_ron: 3.69,
+        normalized_unit_price_ron: 36.9,
+      }),
+      makeOffer({
+        external_id: "crf-grill",
+        retailer_slug: "carrefour",
+        raw_title: "Pui grill Carrefour La Piata",
+        pack_size_value: 1,
+        pack_size_unit: "kg",
+        effective_price_ron: 13.9,
+        normalized_unit_price_ron: 13.9,
+      }),
+      makeOffer({
+        external_id: "crf-mozzarella",
+        retailer_slug: "carrefour",
+        raw_title: "Mozzarella Gourmet 350G Delaco",
+        pack_size_value: 350,
+        pack_size_unit: "g",
+        effective_price_ron: 19.89,
+      }),
+      // 12 Carrefour milks + 1 Lidl milk -> per-retailer RRF MUST still surface Lidl!
+      ...Array.from({ length: 12 }, (_, idx) =>
+        makeOffer({
+          external_id: `crf-lapte-${idx}`,
+          retailer_slug: "carrefour",
+          raw_title: `Lapte UHT 3.5% Carrefour Variant ${idx} 1L`,
+          pack_size_value: 1,
+          pack_size_unit: "l",
+          normalized_unit: "l",
+          effective_price_ron: 5.5 + idx * 0.2,
+          normalized_unit_price_ron: 5.5 + idx * 0.2,
+        })
+      ),
+      makeOffer({
+        external_id: "lidl-lapte",
+        retailer_slug: "lidl",
+        raw_title: "Pilos Lapte de consum 3,5% 1L",
+        raw_brand: "Pilos",
+        pack_size_value: 1,
+        pack_size_unit: "l",
+        normalized_unit: "l",
+        effective_price_ron: 4.89,
+        normalized_unit_price_ron: 4.89,
+      }),
+    ];
+
+    // 1. Hard Concept Firewall: "1 kg piept de pui" must ONLY match fresh_chicken_breast
+    const chickenItem = parseGroceryList("1 kg piept de pui")[0]!;
+    expect(chickenItem.concept_id).toBe("fresh_chicken_breast");
+    const chickenRes = searchEquivalentsPerRetailer(chickenItem, mixedCatalog, {
+      ignoreBrands: true,
+    });
+    expect(chickenRes.candidates.map((c) => c.offer.external_id)).toEqual([
+      "lidl-piept",
+    ]);
+
+    // 2. Trigram typo recovery: "350 g mozarela" matches Mozzarella
+    const mozItem = parseGroceryList("350 g mozarela")[0]!;
+    const mozRes = searchCandidatesForItem(mozItem, mixedCatalog);
+    expect(mozRes.candidates[0]?.offer.external_id).toBe("crf-mozzarella");
+
+    // 3. Per-retailer fairness: Lidl's single milk is NOT crowded out by 12 Carrefour milks
+    const milkItem = parseGroceryList("2 L lapte")[0]!;
+    const milkRes = searchEquivalentsPerRetailer(milkItem, mixedCatalog, {
+      ignoreBrands: true,
+      perRetailerLimit: 4,
+      maxResults: 10,
+    });
+    expect(
+      milkRes.candidates.some((c) => c.offer.external_id === "lidl-lapte")
+    ).toBe(true);
+    expect(
+      milkRes.candidates.some((c) => c.offer.retailer_slug === "carrefour")
+    ).toBe(true);
+  });
+
+  it("enforces strict Coca-Cola brand matching when ignoreBrands=false and never returns Apă Tonică or Fanta", () => {
+    const beverageCatalog: RawOffer[] = [
+      makeOffer({
+        external_id: "crf-coca-cola-25l",
+        retailer_slug: "carrefour",
+        raw_title: "Coca-Cola Bautura Carbogazoasa Cola 2.5L",
+        raw_brand: "COCA COLA",
+        pack_size_value: 2.5,
+        pack_size_unit: "l",
+        normalized_unit: "l",
+        effective_price_ron: 15.49,
+        normalized_unit_price_ron: 6.2,
+      }),
+      makeOffer({
+        external_id: "kf-coca-cola-15l",
+        retailer_slug: "kaufland",
+        raw_title: "Coca Cola Baut Racor Carbo 1,5L Pet Sgr",
+        raw_brand: "Coca-Cola",
+        pack_size_value: 1.5,
+        pack_size_unit: "l",
+        normalized_unit: "l",
+        effective_price_ron: 9.49,
+        normalized_unit_price_ron: 6.33,
+      }),
+      makeOffer({
+        external_id: "kf-pepsi-15l",
+        retailer_slug: "kaufland",
+        raw_title: "Pepsi Bautura Racoritoare Carbogazoasa 1,5L",
+        raw_brand: "Pepsi",
+        pack_size_value: 1.5,
+        pack_size_unit: "l",
+        normalized_unit: "l",
+        effective_price_ron: 7.99,
+        normalized_unit_price_ron: 5.33,
+      }),
+      makeOffer({
+        external_id: "kf-apa-tonica-15l",
+        retailer_slug: "kaufland",
+        raw_title: "Băutură răcoritoare carbogazoasă apă tonică pet 1,5 l",
+        raw_brand: null,
+        pack_size_value: 1.5,
+        pack_size_unit: "l",
+        normalized_unit: "l",
+        effective_price_ron: 2.89,
+        normalized_unit_price_ron: 1.93,
+      }),
+      makeOffer({
+        external_id: "lidl-fanta-2l",
+        retailer_slug: "lidl",
+        raw_title: "FANTA Băutură răcoritoare carbogazoasă portocale 2 L",
+        raw_brand: "FANTA",
+        pack_size_value: 2,
+        pack_size_unit: "l",
+        normalized_unit: "l",
+        effective_price_ron: 7.99,
+        normalized_unit_price_ron: 4.0,
+      }),
+    ];
+
+    const item = parseGroceryList("1,5 L of Coca-cola")[0]!;
+    expect(item.quantity).toBe(1.5);
+    expect(item.unit).toBe("l");
+    expect(item.brand_preference).toBe("Coca-Cola");
+    expect(item.concept_id).toBe("soft_drink_cola");
+
+    // With ignoreBrands=false -> ONLY Coca-Cola (zero Pepsi, zero Apă Tonică, zero Fanta)
+    const strictBrand = searchEquivalentsPerRetailer(item, beverageCatalog, {
+      ignoreBrands: false,
+    });
+    const strictIds = strictBrand.candidates.map((c) => c.offer.external_id);
+    expect(strictIds).toContain("kf-coca-cola-15l");
+    expect(strictIds).toContain("crf-coca-cola-25l");
+    expect(strictIds).not.toContain("kf-pepsi-15l");
+    expect(strictIds).not.toContain("kf-apa-tonica-15l");
+    expect(strictIds).not.toContain("lidl-fanta-2l");
+
+    // With ignoreBrands=true -> allows Pepsi/Cola equivalents, STILL blocks Apă Tonică & Fanta!
+    const equivCola = searchEquivalentsPerRetailer(item, beverageCatalog, {
+      ignoreBrands: true,
+    });
+    const equivIds = equivCola.candidates.map((c) => c.offer.external_id);
+    expect(equivIds).toContain("kf-coca-cola-15l");
+    expect(equivIds).toContain("kf-pepsi-15l");
+    expect(equivIds).not.toContain("kf-apa-tonica-15l");
+    expect(equivIds).not.toContain("lidl-fanta-2l");
   });
 });

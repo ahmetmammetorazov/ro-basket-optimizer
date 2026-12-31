@@ -14,7 +14,6 @@ enum RetailerSlug {
   lidl
   kaufland
   carrefour
-  profi
 }
 
 enum StoreScope {
@@ -126,9 +125,10 @@ model Region {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  storeBranches StoreBranch[]
-  ingestionRuns IngestionRun[]
-  offers        Offer[]
+  storeBranches     StoreBranch[]
+  ingestionRuns     IngestionRun[]
+  offers            Offer[]
+  priceObservations PriceObservation[]
 
   @@unique([countryCode, countyCode, cityName])
   @@map("regions")
@@ -143,9 +143,10 @@ model Retailer {
   createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  storeBranches StoreBranch[]
-  ingestionRuns IngestionRun[]
-  offers        Offer[]
+  storeBranches     StoreBranch[]
+  ingestionRuns     IngestionRun[]
+  offers            Offer[]
+  priceObservations PriceObservation[]
 
   @@map("retailers")
 }
@@ -167,6 +168,7 @@ model StoreBranch {
   region             Region                   @relation(fields: [regionId], references: [id], onDelete: Restrict)
   offers             Offer[]
   verificationEvents PriceVerificationEvent[]
+  priceObservations  PriceObservation[]
 
   @@unique([retailerId, regionId, name])
   @@index([regionId, retailerId, isActive])
@@ -210,9 +212,10 @@ model IngestionRun {
   offersUpserted Int             @default(0) @map("offers_upserted")
   errorSummary   String?         @map("error_summary")
 
-  retailer Retailer @relation(fields: [retailerId], references: [id], onDelete: Restrict)
-  region   Region   @relation(fields: [regionId], references: [id], onDelete: Restrict)
-  offers   Offer[]
+  retailer          Retailer           @relation(fields: [retailerId], references: [id], onDelete: Restrict)
+  region            Region             @relation(fields: [regionId], references: [id], onDelete: Restrict)
+  offers            Offer[]
+  priceObservations PriceObservation[]
 
   @@index([regionId, retailerId, startedAt(sort: Desc)])
   @@map("ingestion_runs")
@@ -228,6 +231,8 @@ model Offer {
   externalProductId      String             @map("external_product_id") @db.VarChar(160)
   normalizedProductKey   String?            @map("normalized_product_key") @db.VarChar(255)
   dedupeKey              String?            @unique @map("dedupe_key") @db.VarChar(64)
+  conceptId              String?            @map("concept_id") @db.VarChar(120)
+  processingState        String?            @map("processing_state") @db.VarChar(40)
   rawTitle               String             @map("raw_title") @db.VarChar(255)
   rawBrand               String?            @map("raw_brand") @db.VarChar(120)
   pricingMode            PricingMode        @map("pricing_mode")
@@ -275,6 +280,7 @@ model Offer {
   verificationEvents PriceVerificationEvent[]
 
   @@index([regionId, isActive, validTo])
+  @@index([regionId, conceptId, isActive])
   @@index([regionId, retailerId, canonicalProductId, validTo])
   @@index([canonicalProductId, regionId, normalizedUnitPriceRon])
   @@index([storeBranchId, canonicalProductId])
@@ -299,4 +305,34 @@ model PriceVerificationEvent {
   @@index([offerId, observedAt(sort: Desc)])
   @@index([storeBranchId, observedAt(sort: Desc)])
   @@map("price_verification_events")
+}
+
+model PriceObservation {
+  id                     String          @id @default(cuid())
+  retailerId             String          @map("retailer_id")
+  regionId               String          @map("region_id")
+  storeBranchId          String?         @map("store_branch_id")
+  ingestionRunId         String?         @map("ingestion_run_id")
+  externalProductId      String          @map("external_product_id") @db.VarChar(160)
+  conceptId              String?         @map("concept_id") @db.VarChar(120)
+  rawTitle               String          @map("raw_title") @db.VarChar(255)
+  regularPriceRon        Decimal         @map("regular_price_ron") @db.Decimal(10, 2)
+  promoPriceRon          Decimal?        @map("promo_price_ron") @db.Decimal(10, 2)
+  effectivePriceRon      Decimal         @map("effective_price_ron") @db.Decimal(10, 2)
+  normalizedUnitPriceRon Decimal?        @map("normalized_unit_price_ron") @db.Decimal(10, 4)
+  normalizedUnit         NormalizedUnit? @map("normalized_unit")
+  loyaltyTier            LoyaltyTier     @default(standard) @map("loyalty_tier")
+  sourceType             SourceType      @map("source_type")
+  confidenceScore        Decimal         @map("confidence_score") @db.Decimal(4, 3)
+  observedAt             DateTime        @default(now()) @map("observed_at") @db.Timestamptz(3)
+
+  retailer     Retailer      @relation(fields: [retailerId], references: [id], onDelete: Restrict)
+  region       Region        @relation(fields: [regionId], references: [id], onDelete: Restrict)
+  storeBranch  StoreBranch?  @relation(fields: [storeBranchId], references: [id], onDelete: SetNull)
+  ingestionRun IngestionRun? @relation(fields: [ingestionRunId], references: [id], onDelete: SetNull)
+
+  @@index([regionId, retailerId, conceptId, observedAt(sort: Desc)])
+  @@index([externalProductId, observedAt(sort: Desc)])
+  @@index([ingestionRunId])
+  @@map("price_observations")
 }

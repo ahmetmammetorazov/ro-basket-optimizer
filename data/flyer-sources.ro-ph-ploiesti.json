@@ -34,19 +34,6 @@
       "store_scope": "ploiesti_city_flyer",
       "store_branch_ids": ["branch-carrefour-ploiesti-value-centre"],
       "default_validity_days": 7
-    },
-    {
-      "id": "profi-ploiesti-weekly",
-      "retailer_slug": "profi",
-      "enabled": true,
-      "download_url": null,
-      "drop_folder": "data/flyers/ro-ph-ploiesti/profi",
-      "store_scope": "ploiesti_city_flyer",
-      "store_branch_ids": [
-        "branch-profi-ploiesti-bucuresti-24-7",
-        "branch-profi-ploiesti-bucuresti-2"
-      ],
-      "default_validity_days": 7
     }
   ]
 }

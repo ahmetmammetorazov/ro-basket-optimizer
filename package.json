@@ -16,7 +16,10 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "flyers:sync": "tsx scripts/sync-ploiesti-flyers.ts",
-    "scrape": "tsx scripts/scrape-offers.ts"
+    "scrape": "tsx scripts/scrape-offers.ts",
+    "scrape:scheduled": "tsx scripts/scheduled-sync.ts",
+    "scrape:delta": "tsx scripts/scheduled-sync.ts --mode=delta",
+    "scrape:full": "tsx scripts/scheduled-sync.ts --mode=full"
   },
   "dependencies": {
     "@prisma/client": "^6.6.0",

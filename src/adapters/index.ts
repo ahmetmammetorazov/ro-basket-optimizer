@@ -15,7 +15,3 @@ export {
   CarrefourFixtureAdapter,
   type CarrefourFixtureAdapterOptions,
 } from "./carrefour/carrefourFixtureAdapter";
-export {
-  ProfiFixtureAdapter,
-  type ProfiFixtureAdapterOptions,
-} from "./profi/profiFixtureAdapter";
