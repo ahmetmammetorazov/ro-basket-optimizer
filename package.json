@@ -4,6 +4,7 @@
   "private": true,
   "description": "Romanian grocery basket optimizer MVP scoped to Ploiești, Prahova County (RO-PH)",
   "scripts": {
+    "postinstall": "prisma generate",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
